@@ -1,0 +1,58 @@
+name: vistapool-ui
+services:
+  vistapool-ui:
+    image: mwaeckerlin/vistapool-ui
+    build: .
+    user: somebody:somebody
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8743}:8080"
+    environment:
+      VISTAPOOL_URL: "${VISTAPOOL_URL:-http://vista-pool.home.arpa}"
+      # empty: the Modbus source is off; the gateway is vista-pool-modbus.home.arpa once it is installed
+      VISTAPOOL_MODBUS_HOST: "${VISTAPOOL_MODBUS_HOST:-}"
+      # the address of the interface, which the start log names
+      PUBLIC_URL: "${PUBLIC_URL:-http://${BIND_ADDRESS:-127.0.0.1}:${PORT:-8743}}"
+      # the local development database below
+      MYSQL_HOST: vistapool-ui-db
+      MYSQL_DATABASE: vistapool
+      MYSQL_USER: vistapool
+      MYSQL_PASSWORD_FILE: /run/secrets/database_password
+    secrets: [database_password]
+    networks:
+      - db-network
+    # the service stops while the database still starts, and the restart policy brings it back
+    depends_on:
+      - vistapool-ui-db
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  vistapool-ui-db:
+    image: mariadb
+    user: mysql:mysql
+    environment:
+      MARIADB_DATABASE: vistapool
+      MARIADB_USER: vistapool
+      MARIADB_PASSWORD_FILE: /run/secrets/database_password
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    secrets: [database_password]
+    volumes:
+      - db-data:/var/lib/mysql
+    networks:
+      - db-network
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+# the password of the development database comes from the variable VISTAPOOL_DB_PASSWORD
+secrets:
+  database_password:
+    environment: VISTAPOOL_DB_PASSWORD
+
+volumes:
+  db-data:
+
+networks:
+  db-network:
+    driver_opts:
+      encrypted: 1

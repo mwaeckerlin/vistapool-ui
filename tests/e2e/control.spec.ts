@@ -1,0 +1,112 @@
+import { test, expect, type Page } from '@playwright/test'
+import { base, csrf, fake, reset } from './stack'
+
+test.beforeEach(async () => { await reset() })
+
+/** The row of a point in the section of a source on the page «Steuerung». */
+const row = (page: Page, source: string, point: string) => page.locator(`section[data-source="${source}"] tr[data-point="${point}"]`)
+
+async function control (page: Page): Promise<void> {
+  await page.goto(`${base('mariadb')}/control`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Steuerung' })).toBeVisible()
+  // the recorder reads both sources every 2 s; the page loads their state once
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Neu laden' }).click()
+    await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.50', { timeout: 1_000 })
+    await expect(row(page, 'cloud', 'ph_high').locator('.value')).toHaveText('7.50', { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+}
+
+/** Writes a value through the editor of a row and confirms it. */
+async function write (page: Page, source: string, point: string, fill: (r: ReturnType<typeof row>) => Promise<void>): Promise<void> {
+  const r = row(page, source, point)
+  await fill(r)
+  await r.getByRole('button', { name: 'Speichern', exact: true }).click()
+  await r.getByRole('button', { name: 'Bestätigen' }).click()
+}
+
+test('F14 F15 the page names the values both sources read', async ({ page }) => {
+  await control(page)
+  for (const source of ['modbus', 'cloud']) {
+    await expect(page.locator(`section[data-source="${source}"] [data-source-state]`)).toHaveAttribute('data-source-state', 'success')
+    await expect(row(page, source, 'ph').locator('.value')).toHaveText('7.20')
+    await expect(row(page, source, 'orp').locator('.value')).toHaveText('752 mV')
+    await expect(row(page, source, 'chlorine').locator('.value')).toHaveText('nicht verfügbar')
+    await expect(row(page, source, 'filtration_mode').locator('.value')).toHaveText('Automatisch')
+    await expect(row(page, source, 'filtration_timer1_start').locator('.value')).toHaveText('08:30')
+    await expect(row(page, source, 'filtration_timer1_stop').locator('.value')).toHaveText('16:30')
+    await expect(row(page, source, 'aux1').locator('.value')).toHaveText('Ein')
+    await expect(row(page, source, 'light').locator('.value')).toHaveText('Aus')
+    // a measurement has no editor
+    await expect(row(page, source, 'ph').getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0)
+  }
+  await expect(row(page, 'modbus', 'chlorine_setpoint').locator('.value')).toHaveText('1.50 ppm')
+  await expect(row(page, 'cloud', 'chlorine_setpoint')).toHaveCount(0)
+})
+
+test('F14 a Modbus write asks for confirmation, is read back and enters the change log', async ({ page }) => {
+  await control(page)
+  await write(page, 'modbus', 'ph_high', async (r) => { await r.locator('input').fill('7,4') })
+  await expect(row(page, 'modbus', 'ph_high').locator('.message.success')).toHaveText('Gespeichert. Die Poolsteuerung meldet jetzt: 7.40')
+  await page.keyboard.press('Escape')
+  await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.40')
+  const registers = await fake('modbus')
+  expect(registers.holding[String(0x0504)]).toBe(740)
+  const written = registers.writes.map((w: { address: number }) => w.address)
+  expect(written.slice(-3)).toEqual([0x0504, 0x02F0, 0x02F5])
+  await page.goto(`${base('mariadb')}/changes`)
+  const entry = page.locator('table.changes tbody tr').first()
+  await expect(entry).toHaveAttribute('data-setting', 'modbus.ph_high')
+  await expect(entry.locator('th')).toContainText('pH-Sollwert oben · Modbus')
+  await expect(entry.locator('.change')).toHaveText('7.50 → 7.40')
+  await expect(entry.locator('.user')).toHaveText('ohne Anmeldung')
+})
+
+test('F14 a Modbus write of a filtration time keeps the other end of the timer', async ({ page }) => {
+  await control(page)
+  await write(page, 'modbus', 'filtration_timer1_start', async (r) => { await r.locator('input[type="time"]').fill('09:00') })
+  await expect(row(page, 'modbus', 'filtration_timer1_start').locator('.message.success')).toContainText('09:00')
+  const registers = await fake('modbus')
+  expect([registers.holding[String(0x0435)], registers.holding[String(0x043B)]]).toEqual([32400, 27000])
+})
+
+test('F15 a cloud write switches the light with the branch of the pool document', async ({ page }) => {
+  await control(page)
+  await write(page, 'cloud', 'light', async (r) => { await r.getByRole('switch').check() })
+  await expect(row(page, 'cloud', 'light').locator('.message.success')).toHaveText('Gespeichert. Die Poolsteuerung meldet jetzt: Ein')
+  const cloud = await fake('cloud')
+  const command = cloud.commands.at(-1)
+  expect([command.operation, command.gateway, command.poolId]).toEqual(['WRP', 'fake-gateway', 'fake-pool'])
+  expect(JSON.parse(command.changes)).toEqual({ light: { status: 1, mode: 0 } })
+})
+
+test('F14 F15 a value outside its bounds is refused before anything is sent', async ({ page }) => {
+  await control(page)
+  const before = (await fake('modbus')).writes.length
+  const r = row(page, 'modbus', 'orp_setpoint')
+  await r.locator('input').fill('1200')
+  await r.getByRole('button', { name: 'Speichern', exact: true }).click()
+  await expect(r.locator('.message.error')).toHaveText('Der Wert liegt über dem Maximum 1000.')
+  expect((await fake('modbus')).writes.length).toBe(before)
+})
+
+test('F14 F15 a write is refused while its source is off', async ({ page }) => {
+  await page.goto(`${base('postgres')}/control`)
+  await expect(page.locator('section[data-source="modbus"] [data-source-state="off"]')).toHaveText('Modbus ist ausgeschaltet: VISTAPOOL_MODBUS_HOST ist nicht gesetzt.')
+  await expect(page.locator('section[data-source="cloud"] [data-source-state="off"]')).toContainText('VISTAPOOL_CLOUD_EMAIL_FILE')
+  for (const source of ['modbus', 'cloud']) {
+    const answer = await page.request.post(`${base('postgres')}/api/sources/${source}/points/light`, { headers: { 'x-csrf-token': await csrf(page, base('postgres')) }, data: { value: true } })
+    expect(answer.status()).toBe(409)
+    expect((await answer.json()).code).toBe('source_off')
+  }
+  expect((await fake('modbus')).writes).toEqual([])
+  expect((await fake('cloud')).commands).toEqual([])
+})
+
+test('F14 F15 the system page names the state of both sources', async ({ page }) => {
+  await page.goto(`${base('mariadb')}/system`)
+  await expect(page.locator('section.sources [data-source="modbus"] [data-field="address"]')).toHaveText('fake:5020 unit 1')
+  await expect(page.locator('section.sources [data-source="cloud"] [data-field="address"]')).toHaveText('http://fake:8082/functions')
+  await page.goto(`${base('postgres')}/system`)
+  await expect(page.locator('section.sources [data-source="modbus"] [data-field="state"]')).toContainText('ausgeschaltet')
+})

@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/readings", "crates/i18n", "crates/server", "crates/fake", "crates/frontend"]
+default-members = ["crates/readings", "crates/i18n", "crates/server", "crates/fake"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+readings = { path = "crates/readings" }
+i18n = { path = "crates/i18n" }
+vistapool-fake = { path = "crates/fake" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# SECURITY-WORKAROUND: RUSTSEC-2024-0436, see SECURITY-WORKAROUNDS.md
+[patch.crates-io]
+paste = { path = "vendor/paste" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1

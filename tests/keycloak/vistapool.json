@@ -1,0 +1,69 @@
+{
+  "realm": "vistapool",
+  "enabled": true,
+  "sslRequired": "none",
+  "groups": [
+    { "name": "Home" },
+    { "name": "Admins" }
+  ],
+  "users": [
+    {
+      "username": "home-user",
+      "enabled": true,
+      "email": "home-user@example.org",
+      "emailVerified": true,
+      "firstName": "Home",
+      "lastName": "User",
+      "credentials": [{ "type": "password", "value": "${VP_PASSWORD}", "temporary": false }],
+      "groups": ["/Home"]
+    },
+    {
+      "username": "guest-user",
+      "enabled": true,
+      "email": "guest-user@example.org",
+      "emailVerified": true,
+      "firstName": "Guest",
+      "lastName": "User",
+      "credentials": [{ "type": "password", "value": "${VP_PASSWORD}", "temporary": false }],
+      "groups": []
+    },
+    {
+      "username": "admin-user",
+      "enabled": true,
+      "email": "admin-user@example.org",
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "User",
+      "credentials": [{ "type": "password", "value": "${VP_PASSWORD}", "temporary": false }],
+      "groups": ["/Home", "/Admins"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "vistapool",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${VP_SECRET}",
+      "redirectUris": ["${VP_REDIRECT_URI}"],
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

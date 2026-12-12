@@ -1,0 +1,18 @@
+- 2026-12-11 **0.1.0**
+    - the interface has the design and the components of the Meier Tobler interface: its header, cards, charts, help, menus and fields
+    - the header shows on every page whether the pool controller answers, with the last read or its cause
+    - the overview shows the water temperature, pH, redox potential, chlorine concentration and conductivity of the VistaPool controller, read from the status page of its Wi-Fi module, with the state of the last read
+    - a chart per value shows the history over 24 hours, 7 days, 30 days or 1 year; without a database the values read since the page opened
+    - the cards of the overview can be removed, brought back, edited, moved and renamed; an own chart shows several values, one band per unit; the browser keeps the arrangement
+    - the levels «Einsteiger», «Standard» and «Profi» choose the cards, the length of the help and whether the settings stand among the pages
+    - the recorder stores every changed value and an unchanged one at least every keepalive, in PostgreSQL, MariaDB or MySQL; every retention is unlimited by default
+    - values reported as «not available», missing rows and unreadable cells are named and stored as gaps
+    - «Fehler» names a failed read with its cause and every value without a number; «System» names the controller, its node UUID and the recording
+    - the settings dialog changes the read interval, keepalive, retentions, points per curve, read timeout and session limits, each with its help; the change log names every change with its user
+    - Prometheus metrics on a listener of their own, with an optional bearer token
+    - «Steuerung» reads and writes the controller through two optional sources, Modbus TCP over an RS485 gateway and the Vistapool cloud: setpoints, filtration mode and times, light and AUX relays; every write asks for confirmation, is read back and enters the change log; a write through a source that is off is refused
+    - each optional source names its state, whether it answers, its last read and its failed reads on the system page and in the metrics; a failure names the source and its cause
+    - the Modbus source reads every page of the controller's register map, and the system page lists every register with its address and value
+    - sign-in through OpenID Connect with a required group; without it the interface needs no sign-in
+    - German, French, Italian and English
+    - licensed under the GPL, version 3 or later

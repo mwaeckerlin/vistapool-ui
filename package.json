@@ -1,0 +1,35 @@
+{
+  "name": "@mwaeckerlin/vistapool-ui",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "Web interface and recorder for the Sugar Valley / Hayward VistaPool pool controller: current values, history, Prometheus metrics",
+  "type": "module",
+  "scripts": {
+    "lock": "docker build --target lock --output type=local,dest=. .",
+    "build": "docker compose build",
+    "build:doc": "plantuml -tsvg FEATURES.md ARCHITECTURE.md",
+    "start": "docker compose up --build --force-recreate --remove-orphans",
+    "start:daemon": "docker compose up -d --build --force-recreate --remove-orphans",
+    "start:dev": "docker compose up --build --force-recreate --remove-orphans",
+    "stop": "docker compose down",
+    "deploy": "docker compose push",
+    "test": "node tests/run.mjs",
+    "test:list": "node tests/run.mjs --list",
+    "test:docs": "node tests/run.mjs --only docs",
+    "test:runner": "node tests/run.mjs --only runner",
+    "test:i18n": "node tests/run.mjs --only i18n",
+    "test:compose": "node tests/run.mjs --only compose",
+    "test:unit": "node tests/run.mjs --only rust:unit",
+    "test:image": "node tests/run.mjs --only image",
+    "test:store": "node tests/run.mjs --only store",
+    "test:e2e": "node tests/run.mjs --only e2e",
+    "test:audit": "node tests/run.mjs --only audit",
+    "test:ci": "node tests/ci.mjs",
+    "test:clean": "node tests/stack.mjs down",
+    "setup:browsers": "playwright install chromium firefox"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest"
+  }
+}

@@ -1,0 +1,355 @@
+# tests/stack.mjs sets every TEST_ variable: the project and images of its run, the run's labels
+name: ${TEST_PROJECT:?the test runner names the project}
+
+# the run that created a container or volume; only that run removes it
+x-owner: &owner
+  vistapool-ui.owner: "${TEST_OWNER:?the test runner names the checkout}"
+  vistapool-ui.run: "${TEST_RUN:?the test runner names the run}"
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  labels:
+    <<: *owner
+    claude.machine-run: "${PACTA_LOCK_HOLDER_MACHINE:-}"
+
+# docker copies a secret of the environment into the container, so only a variant without secrets is read-only
+x-app: &app
+  <<: *hardening
+  image: "${TEST_IMAGE_APP:?the test runner builds the image}"
+  pull_policy: never
+  restart: on-failure
+  depends_on:
+    fake:
+      condition: service_started
+
+# the fake answers within milliseconds; a read waits at most 3s, so the timeout case ends quickly
+x-device: &device
+  VISTAPOOL_URL: http://fake:8080
+  VISTAPOOL_TIMEOUT: 3s
+  RECORDER_INTERVAL: 2s
+
+services:
+  fake:
+    <<: *hardening
+    image: "${TEST_IMAGE_FAKE:?the test runner builds the image}"
+    pull_policy: never
+    read_only: true
+    environment:
+      FAKE_SLOW_SECONDS: "20"
+      FAKE_CLOUD_EMAIL: "${TEST_CLOUD_EMAIL:-}"
+      FAKE_CLOUD_PASSWORD: "${TEST_CLOUD_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:${TEST_FAKE_PORT:-18181}:8081"
+
+  # the controller of the history test: no other test changes its rows, so no other test leaves a
+  # point in the history the test reads
+  fake-history:
+    <<: *hardening
+    image: "${TEST_IMAGE_FAKE:?the test runner builds the image}"
+    pull_policy: never
+    read_only: true
+    environment:
+      FAKE_SLOW_SECONDS: "20"
+    ports:
+      - "127.0.0.1:${TEST_PORT_FAKE_HISTORY:-18192}:8081"
+
+  postgres:
+    <<: *hardening
+    image: postgres:latest
+    user: postgres:postgres
+    environment:
+      POSTGRES_USER: recorder
+      POSTGRES_PASSWORD: local-test-database
+      POSTGRES_DB: history
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - postgres:/var/lib/postgresql
+    # a second database for the OIDC variant
+    configs:
+      - source: oidc_database
+        target: /docker-entrypoint-initdb.d/oidc.sql
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U recorder -d history"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  mariadb:
+    <<: *hardening
+    image: mariadb:latest
+    user: mysql:mysql
+    environment:
+      MARIADB_USER: recorder
+      MARIADB_PASSWORD: local-test-database
+      MARIADB_DATABASE: history
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - mariadb:/var/lib/mysql
+    # a database of its own for the store tests, so no app writes what they read, and one for the
+    # history test
+    configs:
+      - source: store_database
+        target: /docker-entrypoint-initdb.d/store.sql
+      - source: history_database
+        target: /docker-entrypoint-initdb.d/history.sql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  mysql:
+    <<: *hardening
+    image: mysql:latest
+    user: mysql:mysql
+    environment:
+      MYSQL_USER: recorder
+      MYSQL_PASSWORD: local-test-database
+      MYSQL_DATABASE: history
+      MYSQL_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - mysql:/var/lib/mysql
+    configs:
+      - source: store_database
+        target: /docker-entrypoint-initdb.d/store.sql
+    healthcheck:
+      test: [CMD-SHELL, "mysqladmin ping -h 127.0.0.1 -u recorder -plocal-test-database --silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+
+  store-tests-mysql:
+    <<: *hardening
+    image: "${TEST_IMAGE_STORE_TESTS:?the test runner builds the image}"
+    pull_policy: never
+    profiles: [store]
+    environment:
+      TEST_DATABASE_URL: mysql://recorder:local-test-database@mysql/store
+
+  store-tests-postgres:
+    <<: *hardening
+    image: "${TEST_IMAGE_STORE_TESTS:?the test runner builds the image}"
+    pull_policy: never
+    profiles: [store]
+    environment:
+      TEST_DATABASE_URL: postgres://recorder:local-test-database@postgres/store
+
+  store-tests-mariadb:
+    <<: *hardening
+    image: "${TEST_IMAGE_STORE_TESTS:?the test runner builds the image}"
+    pull_policy: never
+    profiles: [store]
+    environment:
+      TEST_DATABASE_URL: mysql://recorder:local-test-database@mariadb/store
+
+  # the variant of most browser tests: MariaDB, the settings dialog, the metrics with a token, and
+  # both optional sources against the Modbus gateway and the cloud of the fake
+  app-mariadb:
+    <<: *app
+    depends_on:
+      fake:
+        condition: service_started
+      mariadb:
+        condition: service_healthy
+    secrets: [database_password, metrics_token, cloud_email, cloud_password]
+    environment:
+      <<: *device
+      MYSQL_HOST: mariadb
+      MYSQL_DATABASE: history
+      MYSQL_USER: recorder
+      MYSQL_PASSWORD_FILE: /run/secrets/database_password
+      METRICS_PORT: "8619"
+      METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      VISTAPOOL_MODBUS_HOST: fake
+      VISTAPOOL_MODBUS_PORT: "5020"
+      VISTAPOOL_MODBUS_UNIT_ID: "1"
+      VISTAPOOL_CLOUD_EMAIL_FILE: /run/secrets/cloud_email
+      VISTAPOOL_CLOUD_PASSWORD_FILE: /run/secrets/cloud_password
+      VISTAPOOL_CLOUD_AUTH_URL: http://fake:8082/identitytoolkit/v1/accounts
+      VISTAPOOL_CLOUD_TOKEN_URL: http://fake:8082/securetoken/v1/token
+      VISTAPOOL_CLOUD_FIRESTORE_URL: http://fake:8082/firestore/v1/projects/hayward-europe/databases/(default)/documents
+      VISTAPOOL_CLOUD_FUNCTIONS_URL: http://fake:8082/functions
+    ports:
+      - "127.0.0.1:${TEST_PORT_MARIADB:-18182}:8080"
+      - "127.0.0.1:${TEST_PORT_METRICS:-18183}:8619"
+
+  # the history test: MariaDB with a database of its own, reading the controller of its own
+  app-history:
+    <<: *app
+    depends_on:
+      fake-history:
+        condition: service_started
+      mariadb:
+        condition: service_healthy
+    secrets: [database_password]
+    environment:
+      VISTAPOOL_URL: http://fake-history:8080
+      VISTAPOOL_TIMEOUT: 3s
+      RECORDER_INTERVAL: 2s
+      MYSQL_HOST: mariadb
+      MYSQL_DATABASE: history_own
+      MYSQL_USER: recorder
+      MYSQL_PASSWORD_FILE: /run/secrets/database_password
+    ports:
+      - "127.0.0.1:${TEST_PORT_HISTORY:-18193}:8080"
+
+  app-postgres:
+    <<: *app
+    depends_on:
+      fake:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    secrets: [database_password]
+    environment:
+      <<: *device
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: history
+      POSTGRES_USER: recorder
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    ports:
+      - "127.0.0.1:${TEST_PORT_POSTGRES:-18184}:8080"
+
+  # the variant with the settings dialog switched off
+  app-mysql:
+    <<: *app
+    depends_on:
+      fake:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+    secrets: [database_password]
+    environment:
+      <<: *device
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: history
+      MYSQL_USER: recorder
+      MYSQL_PASSWORD_FILE: /run/secrets/database_password
+      SETTINGS_DIALOG: "false"
+    ports:
+      - "127.0.0.1:${TEST_PORT_MYSQL:-18185}:8080"
+
+  # without a database: the overview draws the values read since the page opened
+  app-live:
+    <<: *app
+    read_only: true
+    environment:
+      <<: *device
+      SESSION_IDLE_TIMEOUT: 1m
+    ports:
+      - "127.0.0.1:${TEST_PORT_LIVE:-18186}:8080"
+
+  # a session ends after 3s without a request, so a test lets it expire within seconds
+  app-idle:
+    <<: *app
+    read_only: true
+    environment:
+      <<: *device
+      SESSION_IDLE_TIMEOUT: 3s
+    ports:
+      - "127.0.0.1:${TEST_PORT_IDLE:-18191}:8080"
+
+  # nothing listens at port 9 of the fake: every read fails as unreachable
+  app-down:
+    <<: *app
+    read_only: true
+    environment:
+      VISTAPOOL_URL: http://fake:9
+      VISTAPOOL_TIMEOUT: 3s
+      RECORDER_INTERVAL: 2s
+    ports:
+      - "127.0.0.1:${TEST_PORT_DOWN:-18187}:8080"
+
+  keycloak:
+    <<: *hardening
+    image: "${TEST_IMAGE_KEYCLOAK:?the test runner builds the image}"
+    pull_policy: never
+    profiles: [oidc]
+    command: [start-dev, --import-realm, "--http-port=${TEST_PORT_KEYCLOAK:-18188}"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: local-test-identity-admin
+      VP_SECRET: "${TEST_OIDC_SECRET:-}"
+      VP_PASSWORD: "${TEST_PASSWORD:-}"
+      VP_REDIRECT_URI: "http://127.0.0.1:${TEST_PORT_OIDC:-18189}/vistapool/auth/callback"
+    ports:
+      - "127.0.0.1:${TEST_PORT_KEYCLOAK:-18188}:${TEST_PORT_KEYCLOAK:-18188}"
+
+  # below the base path /vistapool/ with a cookie without Secure, as in the cluster
+  app-oidc:
+    <<: *app
+    profiles: [oidc]
+    depends_on:
+      fake:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    secrets: [oidc_client_secret, database_password]
+    environment:
+      <<: *device
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: history_oidc
+      POSTGRES_USER: recorder
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+      BASE_PATH: /vistapool/
+      SESSION_COOKIE_SECURE: "false"
+      PUBLIC_URL: "http://127.0.0.1:${TEST_PORT_OIDC:-18189}"
+      OIDC_ISSUER_URL: "http://keycloak:${TEST_PORT_KEYCLOAK:-18188}/realms/vistapool"
+      OIDC_CLIENT_ID: vistapool
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      OIDC_REQUIRED_GROUP: Home
+      # home-user is not in this group, admin-user is
+      OIDC_ADMIN_GROUP: Admins
+    ports:
+      - "127.0.0.1:${TEST_PORT_OIDC:-18189}:8080"
+
+  # the image as an operator starts it first: no database, no sign-in
+  app-contract:
+    <<: *app
+    profiles: [contract]
+    read_only: true
+    environment:
+      VISTAPOOL_URL: http://fake:8080
+    ports:
+      - "127.0.0.1:${TEST_PORT_CONTRACT:-18190}:8080"
+      # published so the contract test shows that nothing listens there without METRICS_PORT
+      - "127.0.0.1:${TEST_PORT_CONTRACT_METRICS:-18194}:8619"
+
+secrets:
+  oidc_client_secret:
+    environment: TEST_OIDC_SECRET
+  database_password:
+    environment: TEST_DATABASE_PASSWORD
+  metrics_token:
+    environment: TEST_METRICS_TOKEN
+  cloud_email:
+    environment: TEST_CLOUD_EMAIL
+  cloud_password:
+    environment: TEST_CLOUD_PASSWORD
+
+configs:
+  store_database:
+    content: |
+      CREATE DATABASE store;
+      GRANT ALL PRIVILEGES ON store.* TO 'recorder'@'%';
+  history_database:
+    content: |
+      CREATE DATABASE history_own;
+      GRANT ALL PRIVILEGES ON history_own.* TO 'recorder'@'%';
+  oidc_database:
+    content: |
+      CREATE DATABASE history_oidc OWNER recorder;
+      CREATE DATABASE store OWNER recorder;
+
+volumes:
+  postgres:
+    labels: *owner
+  mariadb:
+    labels: *owner
+  mysql:
+    labels: *owner
+
+networks:
+  default:
+    labels: *owner
