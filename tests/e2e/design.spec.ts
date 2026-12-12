@@ -162,7 +162,12 @@ test('F19 the shared elements look as ui-kit draws them, in Chromium and in Fire
   await expect(status).toHaveAttribute('data-state', 'ok')
   // without the page layout of the application the document scrolls; a scroll bar would narrow
   // the header in one of the two pictures
-  await page.evaluate(() => { document.documentElement.style.overflow = 'hidden' })
+  // the page layout decides whether Chromium draws the header on a layer of its own, and text on
+  // such a layer gets other edges; a layer of its own in both pictures compares the design alone
+  await page.evaluate(() => {
+    document.documentElement.style.overflow = 'hidden'
+    document.querySelector<HTMLElement>('header.top')?.style.setProperty('will-change', 'transform')
+  })
   const box = async (): Promise<string> => JSON.stringify({ box: await header.boundingBox(), layout: await header.getAttribute('data-layout') })
   const withApplication = await styles(page)
   const boxWith = await box()

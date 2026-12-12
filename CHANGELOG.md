@@ -1,3 +1,5 @@
+- 2026-12-12 **0.1.1**
+    - the image is published: the test of the shared design compares the header in Chromium on a layer of its own, as the edges of its text otherwise depend on the page layout
 - 2026-12-11 **0.1.0**
     - the interface has the design and the components of the Meier Tobler interface: its header, cards, charts, help, menus and fields
     - the header shows on every page whether the pool controller answers, with the last read or its cause

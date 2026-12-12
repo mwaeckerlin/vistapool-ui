@@ -11,12 +11,9 @@ export default defineConfig({
   forbidOnly: true,
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure', locale: 'de-CH' },
   outputDir: 'test-results',
-  // the test Keycloak is `keycloak` inside the stack and on 127.0.0.1 for the browser. Chromium
-  // draws text with coloured edges on a plain layer and grey edges on a layer of its own, and the
-  // page layout decides which layer the header gets; --disable-lcd-text draws grey edges on every
-  // layer, so two pictures of the header compare its design alone
+  // the test Keycloak is `keycloak` inside the stack and on 127.0.0.1 for the browser
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium', launchOptions: { args: ['--host-resolver-rules=MAP keycloak 127.0.0.1', '--disable-lcd-text'] } } },
+    { name: 'chromium', use: { browserName: 'chromium', launchOptions: { args: ['--host-resolver-rules=MAP keycloak 127.0.0.1'] } } },
     { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'network.dns.localDomains': 'keycloak' } } } }
   ]
 })
