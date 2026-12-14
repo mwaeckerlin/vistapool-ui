@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 pub const UID: &str = "fake-uid";
 pub const POOL: &str = "fake-pool";
 pub const GATEWAY: &str = "fake-gateway";
+/// The web key the login and the token service accept, as `VISTAPOOL_CLOUD_API_KEY` of the tests names it.
+pub const WEB_KEY: &str = "fake-web-key";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +115,10 @@ impl CloudFake {
             return error(StatusCode::INTERNAL_SERVER_ERROR, "UNAVAILABLE");
         }
         let path = uri.path();
+        let login_or_token = *method == Method::POST && (path.ends_with(":signInWithPassword") || path.ends_with("/token"));
+        if login_or_token && !uri.query().unwrap_or_default().split('&').any(|pair| pair == format!("key={WEB_KEY}")) {
+            return error(StatusCode::BAD_REQUEST, "API key not valid. Please pass a valid API key.");
+        }
         if *method == Method::POST && path.ends_with(":signInWithPassword") {
             let login: Value = serde_json::from_slice(body).unwrap_or_default();
             let right = login["email"] == self.email.as_str() && login["password"] == self.password.as_str() && login["returnSecureToken"] == true;

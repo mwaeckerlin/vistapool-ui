@@ -59,8 +59,6 @@ pub struct CloudSettings {
     pub referrer: String,
 }
 
-/// The public web key of the Hayward Firebase project, as the library `aioaquarite` sends it.
-pub const CLOUD_API_KEY: &str = "AIzaSyBLaxiyZ2nS1KgRBqWe-NY4EG7OzG5fKpE";
 pub const CLOUD_AUTH_URL: &str = "https://identitytoolkit.googleapis.com/v1/accounts";
 pub const CLOUD_TOKEN_URL: &str = "https://securetoken.googleapis.com/v1/token";
 pub const CLOUD_FIRESTORE_URL: &str = "https://firestore.googleapis.com/v1/projects/hayward-europe/databases/(default)/documents";
@@ -322,7 +320,10 @@ impl Settings {
                 email_file: PathBuf::from(email),
                 password_file: PathBuf::from(password),
                 pool_id: get("VISTAPOOL_CLOUD_POOL_ID").map(|p| p.trim().to_owned()),
-                api_key: get("VISTAPOOL_CLOUD_API_KEY").unwrap_or_else(|| CLOUD_API_KEY.into()),
+                // the key belongs to the Hayward cloud and stays out of the repository
+                api_key: get("VISTAPOOL_CLOUD_API_KEY").map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()).ok_or_else(|| {
+                    SettingsError("the cloud needs VISTAPOOL_CLOUD_API_KEY, the public web key of the Hayward cloud that the Vistapool web app sends at its login".into())
+                })?,
                 auth_url: url("VISTAPOOL_CLOUD_AUTH_URL", CLOUD_AUTH_URL)?,
                 token_url: url("VISTAPOOL_CLOUD_TOKEN_URL", CLOUD_TOKEN_URL)?,
                 firestore_url: url("VISTAPOOL_CLOUD_FIRESTORE_URL", CLOUD_FIRESTORE_URL)?,
@@ -437,8 +438,16 @@ mod tests {
         for (name, bad) in [("VISTAPOOL_MODBUS_PORT", "0"), ("VISTAPOOL_MODBUS_PORT", "x"), ("VISTAPOOL_MODBUS_UNIT_ID", "248"), ("VISTAPOOL_MODBUS_HOST", "gw:502"), ("VISTAPOOL_MODBUS_HOST", "http://gw"), ("VISTAPOOL_MODBUS_HOST", "-gw")] {
             assert!(settings(&[(name, bad)]).unwrap_err().0.contains(name), "{name}={bad}");
         }
-        let cloud = settings(&[("VISTAPOOL_CLOUD_EMAIL_FILE", "/run/secrets/e"), ("VISTAPOOL_CLOUD_PASSWORD_FILE", "/run/secrets/p")]).unwrap().cloud.unwrap();
-        assert_eq!((cloud.api_key.as_str(), cloud.functions_url.as_str(), cloud.pool_id), (CLOUD_API_KEY, CLOUD_FUNCTIONS_URL, None));
+        for key in [None, Some(""), Some("  ")] {
+            let mut pairs = vec![("VISTAPOOL_CLOUD_EMAIL_FILE", "/run/secrets/e"), ("VISTAPOOL_CLOUD_PASSWORD_FILE", "/run/secrets/p")];
+            pairs.extend(key.map(|k| ("VISTAPOOL_CLOUD_API_KEY", k)));
+            assert!(settings(&pairs).unwrap_err().0.contains("VISTAPOOL_CLOUD_API_KEY"), "{key:?}");
+        }
+        let cloud = settings(&[("VISTAPOOL_CLOUD_EMAIL_FILE", "/run/secrets/e"), ("VISTAPOOL_CLOUD_PASSWORD_FILE", "/run/secrets/p"), ("VISTAPOOL_CLOUD_API_KEY", " synthetic-web-key ")])
+            .unwrap()
+            .cloud
+            .unwrap();
+        assert_eq!((cloud.api_key.as_str(), cloud.functions_url.as_str(), cloud.pool_id), ("synthetic-web-key", CLOUD_FUNCTIONS_URL, None));
         assert_eq!(cloud.referrer, CLOUD_REFERRER);
         assert!(settings(&[("VISTAPOOL_CLOUD_EMAIL_FILE", "/e")]).unwrap_err().0.contains("VISTAPOOL_CLOUD_PASSWORD_FILE"));
         let refused = settings(&[("VISTAPOOL_CLOUD_PASSWORD", "Secret-1!")]).unwrap_err();

@@ -166,6 +166,7 @@ services:
       VISTAPOOL_MODBUS_UNIT_ID: "1"
       VISTAPOOL_CLOUD_EMAIL_FILE: /run/secrets/cloud_email
       VISTAPOOL_CLOUD_PASSWORD_FILE: /run/secrets/cloud_password
+      VISTAPOOL_CLOUD_API_KEY: fake-web-key
       VISTAPOOL_CLOUD_AUTH_URL: http://fake:8082/identitytoolkit/v1/accounts
       VISTAPOOL_CLOUD_TOKEN_URL: http://fake:8082/securetoken/v1/token
       VISTAPOOL_CLOUD_FIRESTORE_URL: http://fake:8082/firestore/v1/projects/hayward-europe/databases/(default)/documents

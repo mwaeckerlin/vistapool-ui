@@ -64,7 +64,7 @@ The sample `docker-compose.yml` starts the interface with a MariaDB on `http://1
 
 **Modbus TCP.** An RS485-to-Ethernet gateway on the EXTERNAL connector of the controller (pin 3 A+, pin 4 B−, pin 5 GND), set to 19200 8N1 and the mode «Modbus TCP ⇄ RTU» on port 502, gives the full register map of the controller. `VISTAPOOL_MODBUS_HOST` switches the source on, for example `vista-pool-modbus.home.arpa`; `VISTAPOOL_MODBUS_PORT` and `VISTAPOOL_MODBUS_UNIT_ID` follow the gateway (unit 1, some firmware uses 2). Every read round reads every page of the register map as `python-neopool-modbus` reads it (MEASURE, MODBUS, GLOBAL, FACTORY, INSTALLER with the twelve timer blocks, USER, MISC), 23 requests; it never writes the notification register. A page the controller refuses and that holds no value of «Steuerung» is left out of the round, and «Register» names it; a refused page with such a value fails the read. A write is followed by «save to EEPROM» and «apply», as the controller demands; the EEPROM is rated for 100000 writes.
 
-**Vistapool cloud.** The account of the Vistapool app switches the source on: its e-mail address and password as two Docker secrets, `VISTAPOOL_CLOUD_EMAIL_FILE` and `VISTAPOOL_CLOUD_PASSWORD_FILE`. The service signs in at Firebase as the app does, reads the pool document from Firestore and writes through the cloud function `sendPoolCommand`. Where the account holds several pools, `VISTAPOOL_CLOUD_POOL_ID` names one. The addresses of the cloud are settings with the addresses of the Hayward cloud as defaults; the tests point them at a fake. The service was built from the source of the library `aioaquarite`, which the Home Assistant integration «vistapool» uses, and never against the real cloud.
+**Vistapool cloud.** The account of the Vistapool app switches the source on: its e-mail address and password as two Docker secrets, `VISTAPOOL_CLOUD_EMAIL_FILE` and `VISTAPOOL_CLOUD_PASSWORD_FILE`. The login also needs `VISTAPOOL_CLOUD_API_KEY`, the web key of the Hayward cloud: the Vistapool web app at `https://hayward-europe.web.app/` sends it with every login, and the library `aioaquarite` carries it in its source. It is public and belongs to Hayward, so this repository does not contain it. The service signs in at Firebase as the app does, reads the pool document from Firestore and writes through the cloud function `sendPoolCommand`. Where the account holds several pools, `VISTAPOOL_CLOUD_POOL_ID` names one. The addresses of the cloud are settings with the addresses of the Hayward cloud as defaults; the tests point them at a fake. The service was built from the source of the library `aioaquarite`, which the Home Assistant integration «vistapool» uses, and never against the real cloud.
 
 Without these settings the service runs with the status page alone.
 
@@ -82,7 +82,7 @@ Every setting is an environment variable with a default. A secret comes from a f
 | `VISTAPOOL_CLOUD_EMAIL_FILE` | none | A Docker secret with the e-mail address of the Vistapool account; with the password file, the cloud source is on. |
 | `VISTAPOOL_CLOUD_PASSWORD_FILE` | none | A Docker secret with the password of the Vistapool account. |
 | `VISTAPOOL_CLOUD_POOL_ID` | the first pool | The pool of the account the source reads and writes. |
-| `VISTAPOOL_CLOUD_API_KEY` | the public web key of the Hayward cloud | The key the login sends, as the Vistapool app does. |
+| `VISTAPOOL_CLOUD_API_KEY` | none; required with the cloud source | The public web key of the Hayward cloud, which the login sends as the Vistapool web app does. |
 | `VISTAPOOL_CLOUD_AUTH_URL` | `https://identitytoolkit.googleapis.com/v1/accounts` | The login service. |
 | `VISTAPOOL_CLOUD_TOKEN_URL` | `https://securetoken.googleapis.com/v1/token` | The service that renews a login. |
 | `VISTAPOOL_CLOUD_FIRESTORE_URL` | `https://firestore.googleapis.com/v1/projects/hayward-europe/databases/(default)/documents` | The documents of the users and pools. |
@@ -187,10 +187,11 @@ services:
       VISTAPOOL_MODBUS_HOST: vista-pool-modbus.home.arpa
       VISTAPOOL_CLOUD_EMAIL_FILE: /run/secrets/vistapool_cloud_email
       VISTAPOOL_CLOUD_PASSWORD_FILE: /run/secrets/vistapool_cloud_password
+      VISTAPOOL_CLOUD_API_KEY: <the web key of the Hayward cloud>
     secrets: [vistapool_oidc_secret, vistapool_db_password, vistapool_metrics_token, vistapool_cloud_email, vistapool_cloud_password]
 ```
 
-The Modbus line and the two cloud lines are optional; without them the service reads the status page alone.
+The Modbus line and the three cloud lines are optional; without them the service reads the status page alone.
 
 The identity provider registers the redirect address `<PUBLIC_URL><BASE_PATH>auth/callback`, for example `https://swarm-01/vistapool/auth/callback`, and puts the group names into the claim `groups`.
 

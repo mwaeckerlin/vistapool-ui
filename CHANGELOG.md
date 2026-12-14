@@ -1,3 +1,5 @@
+- 2026-12-14 **0.1.2**
+    - the cloud source needs `VISTAPOOL_CLOUD_API_KEY`, the public web key of the Hayward cloud; the repository no longer contains it, and a cloud without the key stops the start with a message that names the variable
 - 2026-12-12 **0.1.1**
     - the image is published: the test of the shared design compares the header in Chromium on a layer of its own, as the edges of its text otherwise depend on the page layout
 - 2026-12-11 **0.1.0**

@@ -2,14 +2,12 @@
 
 ## Orders from Marc
 
-- 2026-12-11 ⏳ adapt the design of vistapool-ui to Meier Tobler with 100% reuse of ui-kit (shared design, CSS, components), then /commit vistapool-ui; supersedes the wait for the acceptance of meiertobler-ui in the order of 2026-12-02 (Marc, passed on by the session mwaeckerlin). Implemented: header, levels, board, charts, help, fields and `ui-kit.css` from ui-kit; tests and documents written. Test runs of 2026-12-12: F9 (the header reads renewed the session on every page, BUGS.md) corrected and proven negative, positive, negative, positive; last local run 101 of 102 green, F19 then corrected in the Chromium settings. Next: the pipeline of the first commit as the full regression, the Docker Hub digests, version 0.1.1.
-- 2026-12-02 ⏳ the interface looks exactly like meiertobler-ui: the frontend uses the shared crate `ui-kit` of the meiertobler-ui workspace (tokens and CSS, header with language and status, charts with compact legend, configurable overview, display levels, shared widgets); `Cargo.toml` names it only as the git dependency `git = "https://github.com/mwaeckerlin/meiertobler-ui"`, `package = "ui-kit"`; every element of the inventory below survives the switch (Marc, passed on by the session mwaeckerlin)
-- 2026-12-02 ⬜ first commit and push to `master` of github.com/mwaeckerlin/vistapool-ui once the frontend uses `ui-kit`, every test is green and the review is clean; no push with the old interface; the secret DOCKERHUB_TOKEN is set (/commit of 2026-12-01, passed on by the session mwaeckerlin)
 - 2026-12-01 ⏳ build vistapool-ui as interface and recorder of the VistaPool controller, with Prometheus metrics and history (order to the session mwaeckerlin, passed on by development/coder)
 - 2026-12-01 ⏳ Modbus TCP and the Vistapool cloud as optional sources that read and write; licence GPL-3.0-or-later (passed on by development/coder)
 
 ## Open
 
+- 2026-12-13 open: development/coder/ai, machine-queue priority 1: split the CI `build` job, measured at 26.1 and 34.1 minutes (one run) in the last successful push run, below 15 minutes (move tests into `test-jobs` of scratch's docker-image.yml or split the build), so scratch can set `timeout-minutes: 20` on the build job.
 - 2026-12-01 ❌ open: the scaling of the redox potential; the status page shows about 7 mV, Tasmota and the Modbus register whole millivolts. A comparison with the display of the controller or the Vistapool app decides whether the page divides by 100 (ARCHITECTURE.md, 11.1).
 - 2026-12-01 ❌ open: the first start against the installed gateway and the real account checks the register map, the unit id and the cloud paths (ARCHITECTURE.md, 11.3).
 

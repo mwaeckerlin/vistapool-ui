@@ -140,10 +140,10 @@ With `VISTAPOOL_MODBUS_HOST` set, the service reads the controller over Modbus T
 
 ### F15 Cloud source, optional
 
-With `VISTAPOOL_CLOUD_EMAIL_FILE` and `VISTAPOOL_CLOUD_PASSWORD_FILE` set as Docker secrets, the service signs in to the Vistapool cloud with the owner's account, reads the pool document at every read interval and shows the same points as F14 on the page «Steuerung», except the chlorine setpoint, which the cloud does not carry.
+With `VISTAPOOL_CLOUD_EMAIL_FILE` and `VISTAPOOL_CLOUD_PASSWORD_FILE` set as Docker secrets and the web key of the Hayward cloud in `VISTAPOOL_CLOUD_API_KEY`, the service signs in to the Vistapool cloud with the owner's account, reads the pool document at every read interval and shows the same points as F14 on the page «Steuerung», except the chlorine setpoint, which the cloud does not carry.
 
 - Writes as in F14, through the cloud; the cloud applies a write within seconds, so the read-back waits up to 30 seconds for the written value. Backwash cannot be set through the cloud; a pool the cloud reports offline takes no write.
-- Error cases: a refused login, an expired token (renewed five minutes before it expires, signed in anew where the renewal fails), a cloud that does not answer, a pool the account does not hold.
+- Error cases: the cloud files without `VISTAPOOL_CLOUD_API_KEY`, which stops the start with a message naming the variable; a refused login, an expired token (renewed five minutes before it expires, signed in anew where the renewal fails), a cloud that does not answer, a pool the account does not hold.
 - Off, as in F14.
 
 ### F16 Configurable overview

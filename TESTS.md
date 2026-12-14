@@ -73,7 +73,7 @@ The test `F8 the metrics listener answers …` writes the exposition it scraped 
 - **F14**, **F15** `crates/server/tests/listener.rs` › both_optional_sources_read_the_pool_and_write_a_point_with_its_read_back: both sources against the in-process fakes, a Modbus setpoint and relay, a cloud light, the chlorine setpoint the cloud lacks, a value outside its bounds, a write without the session token, the source metrics (ID `rust:unit`)
 - **F14**, **F15** `crates/server/tests/listener.rs` › a_write_through_a_source_that_is_off_is_refused (ID `rust:unit`)
 - **F14** `crates/server/tests/listener.rs` › a_page_the_controller_refuses_is_left_out_unless_it_holds_points: the fake without the MISC page gives the values and names 0x0600 as refused; a refused setpoint page fails the read (ID `rust:unit`)
-- **F14**, **F15** `crates/server/tests/listener.rs` › a_refused_cloud_login_and_a_failing_gateway_are_named: a Modbus exception, a refused login, a gateway that never answers (ID `rust:unit`)
+- **F14**, **F15** `crates/server/tests/listener.rs` › a_refused_cloud_login_and_a_failing_gateway_are_named: a Modbus exception, a refused login, a gateway that never answers (ID `rust:unit`); the cloud fake takes a login or a token renewal only with the web key `VISTAPOOL_CLOUD_API_KEY` names, so every cloud case of the suite also checks that the key reaches both
 
 ## contract/data-flow
 
@@ -104,7 +104,7 @@ The test `F8 the metrics listener answers …` writes the exposition it scraped 
 - **F15** `crates/server/src/cloud.rs` › a_firestore_document_reads_as_plain_json, a_pool_document_gives_the_values_with_their_scaling, a_write_sends_the_branch_of_its_path
 - **F14**, **F15** `crates/readings/src/points.rs` › every_key_is_unique_and_found, values_are_checked_and_canonical; `crates/server/src/control.rs` › a_point_of_a_source_is_a_setting_of_the_change_log, a_failed_read_counts_its_reason_and_keeps_the_values
 - **F8** `crates/server/src/metrics.rs` › an_optional_source_names_whether_it_is_on_reachable_and_failing
-- **F14**, **F15** `crates/server/src/settings.rs` › the_optional_sources_are_off_until_their_settings_are_set: a gateway address with a port, a scheme or a leading hyphen stops the start
+- **F14**, **F15** `crates/server/src/settings.rs` › the_optional_sources_are_off_until_their_settings_are_set: a gateway address with a port, a scheme or a leading hyphen stops the start; the cloud files without `VISTAPOOL_CLOUD_API_KEY`, or with an empty one, stop the start with the name of the variable, and a set key reaches the settings trimmed
 
 ## unit frontend
 
