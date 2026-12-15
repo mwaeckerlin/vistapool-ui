@@ -2,6 +2,8 @@
 
 Reader: the developer of vistapool-ui. Every found defect with its regression test.
 
+- **2026-12-15, F16 F17:** An incompatible update to the shared UI kit stopped the VistaPool build. VistaPool uses the compatible kit revision and configures the logo through its brand stylesheet. The locked frontend check covers compilation and the F17 browser test verifies the logo and favicon.
+
 - **2026-12-15, F3 F4:** An extra paragraph above the redox chart moved it down relative to the pH chart. Both use the shared chart layout. Regression test: `tests/e2e/overview.spec.ts` compares the chart offset in the two cards.
 
 - **2026-12-15, F1 F2 F5:** The recorder only used the local status page for the overview, history and controller status. The recorder now merges the readings of configured sources. The overview hides measurements without data, and the System page lists their availability. Regression tests: `tests/e2e/control.spec.ts` for cloud-only and concurrent sources, and `tests/e2e/overview.spec.ts` for disappearing and returning measurements.

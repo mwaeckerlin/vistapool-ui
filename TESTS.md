@@ -4,6 +4,8 @@ Reader: the developer of vistapool-ui. Every feature of [FEATURES.md](FEATURES.m
 
 ## Running
 
+`npm run check:frontend` checks the frontend against the exact shared UI kit revision in `Cargo.lock`.
+
 ```sh
 npm test
 ```
@@ -60,7 +62,7 @@ The test `F8 the metrics listener answers …` writes the exposition it scraped 
 - **F8**, **F14**, **F15** `tests/e2e/metrics.spec.ts` › F8 the metrics listener answers …: both sources on, reachable, read, with their error counters; F12 F14 F15 a source that fails is named in its metrics and on the system page with its cause: a Modbus exception counts `rejected`, a refused cloud login `unauthorized`; the system page names each source with its refusal and the exception, never the controller
 - **F16** `tests/e2e/design.spec.ts` › F16 a card is removed, an own chart is added and a removed card comes back, and the board stays so: «Entfernen» in the menu of a card, an own chart of the water temperature and the pH with a band per unit, the removed card from «Messwerte und Vorlagen», the arrangement after a reload
 - **F3**, **F16** `tests/e2e/design.spec.ts` › F3 F16 a chart of a card shows its readings and its values as a table: the menu of the card with «Bearbeiten» and «Werte als Tabelle», closed by Escape
-- **F17** `tests/e2e/design.spec.ts` › F17 the header names the pages, the state of the pool controller and the account. The header loads the VistaPool logo and the favicon points to the same PNG. The test checks the name, the five pages, the current page, the status panel with its link to «System», and the account menu without sign-out.
+- **F17** `tests/e2e/design.spec.ts` › F17 the header names the pages, the state of the pool controller and the account. The header uses the decoded VistaPool logo PNG and the favicon points to the same file. The test checks the name, the five pages, the current page, the status panel with its link to «System», and the account menu without sign-out.
 - **F17** `tests/e2e/design.spec.ts` › F17 a controller that does not answer turns the state in the header to an error
 - **F17**, **F9** `tests/e2e/oidc.spec.ts` › F9 a member of the group Home signs in …: the user in the account button; F9 logout ends the session …: «Abmelden» in the account menu
 - **F18** `tests/e2e/design.spec.ts` › F18 the level sets the cards of the overview, the help and the settings in the menu: the ten cards of «Standard», the four of «Einsteiger», the brief help with «Mehr dazu», «Einstellungen» among the pages at «Profi», the level after a reload

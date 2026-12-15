@@ -83,7 +83,6 @@ fn Navigation() -> impl IntoView {
     view! {
         <Header
             brand=Signal::derive(|| t("app.title"))
-            brand_image=url("mrw-pool.png")
             home=url("")
             nav=nav
             is_current=is_current

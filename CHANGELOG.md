@@ -1,3 +1,6 @@
+- 2026-12-15 **0.1.5**
+    - Apply the VistaPool logo to the shared header through the brand stylesheet.
+
 - 2026-12-15 **0.1.4**
     - Align redox charts with the other charts in the overview.
     - Use the 3D MRW pool logo in the header and browser tab.
