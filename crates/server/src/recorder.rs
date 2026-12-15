@@ -658,17 +658,60 @@ pub fn samples(page: &readings::StatusPage) -> Vec<(String, Option<f64>)> {
     Kind::ALL.iter().map(|kind| (kind.key().to_owned(), page.readings.get(kind.key()).and_then(readings::Reading::number))).collect()
 }
 
-/// One round: one read of the status page and of every optional source that is on, the state of
-/// the pages and of the metrics updated, and with a database the changed values of the status
-/// page stored.
+fn merge_readings(page: &mut readings::StatusPage, values: &BTreeMap<String, serde_json::Value>) {
+    for kind in Kind::ALL {
+        if page.readings.get(kind.key()).and_then(readings::Reading::number).is_some() {
+            continue;
+        }
+        if let Some(value) = values.get(kind.key()).and_then(serde_json::Value::as_f64).filter(|value| value.is_finite()) {
+            page.readings.insert(kind.key().to_owned(), readings::Reading::Value { value, unit: kind.unit().map(str::to_owned) });
+        }
+    }
+}
+
+/// One round reads every configured source and records the available measurements.
 pub async fn poll(state: &AppState) {
     let t = unix_now();
-    let result = state.source.read().await;
+    let local = async {
+        match &state.source {
+            Some(source) => Some((source.kind(), source.read().await)),
+            None => None,
+        }
+    };
+    let controls = async {
+        let mut results = Vec::new();
+        for control in &state.controls {
+            if let Some(result) = control.poll().await {
+                results.push((control.source.id(), result));
+            }
+        }
+        results
+    };
+    let (local, controls) = tokio::join!(local, controls);
+    let (mut measured, mut failed) = match local {
+        Some((source, Ok(page))) => (Some((source, page)), None),
+        Some((source, Err(error))) => (None, Some((source, Err(error)))),
+        None => (None, None),
+    };
+    for (source, result) in controls {
+        match result {
+            Ok(values) => {
+                let (_, page) = measured.get_or_insert_with(|| (source, readings::StatusPage {
+                    node_uuid: None,
+                    readings: BTreeMap::new(),
+                    other_rows: Vec::new(),
+                }));
+                merge_readings(page, &values);
+            }
+            Err(error) => { failed.get_or_insert((source, Err(error))); }
+        }
+    }
+    let Some((source, result)) = measured.map(|(source, page)| (source, Ok(page))).or(failed) else { return };
     let stored = match &result {
         Ok(page) => Some(samples(page)),
         Err(_) => None,
     };
-    state.note_poll(t, result);
+    state.note_poll(t, source, result);
     if let (Some(store), Some(samples)) = (&state.store, stored) {
         let written = store.insert_changed(t, &samples, &state.operating().timing()).await;
         let mut status = state.recorder_status.lock().expect("status lock");
@@ -682,11 +725,6 @@ pub async fn poll(state: &AppState) {
                 status.last_error = Some(error.message);
             }
         }
-    }
-    // the optional sources follow the stored values of the status page, so a slow gateway or
-    // cloud delays neither; a source that a write holds is left out of the round
-    for control in &state.controls {
-        control.poll().await;
     }
 }
 

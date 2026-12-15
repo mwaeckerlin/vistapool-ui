@@ -162,6 +162,7 @@ function environment (state) {
     TEST_PORT_DOWN: String(state.ports.down),
     TEST_PORT_KEYCLOAK: String(state.ports.keycloak),
     TEST_PORT_OIDC: String(state.ports.oidc),
+    TEST_PORT_CLOUD: String(state.ports.cloud),
     TEST_PORT_CONTRACT: String(state.ports.contract),
     TEST_OIDC_SECRET: state.oidcSecret,
     TEST_METRICS_TOKEN: state.metricsToken,
@@ -306,7 +307,7 @@ export async function removeLeftover () {
 // Phase 1: the fake and the databases; Keycloak starts beside them and is waited for in upApps.
 export async function upBase ({ identity = true } = {}) {
   await removeLeftover()
-  const ports = await freePorts(['fake', 'fakeHistory', 'postgres', 'mariadb', 'metrics', 'mysql', 'history', 'live', 'idle', 'down', 'keycloak', 'oidc', 'contract', 'contractMetrics'])
+  const ports = await freePorts(['fake', 'fakeHistory', 'postgres', 'mariadb', 'metrics', 'mysql', 'history', 'live', 'idle', 'down', 'keycloak', 'oidc', 'cloud', 'contract', 'contractMetrics'])
   const state = {
     project: `vistapool-ui-test-${owner}-${runId}`,
     owner,
@@ -334,10 +335,10 @@ export async function upBase ({ identity = true } = {}) {
 
 // Phase 2: every app variant, each waited for on its health address.
 export async function upApps (state) {
-  const services = ['app-postgres', 'app-mariadb', 'app-mysql', 'app-history', 'app-live', 'app-idle', 'app-down', 'app-oidc']
-  const up = await compose(state, ['--profile', 'oidc', 'up', '-d', ...services])
+  const variants = ['postgres', 'mariadb', 'mysql', 'history', 'live', 'idle', 'down', 'oidc', 'cloud']
+  const up = await compose(state, ['--profile', 'oidc', 'up', '-d', ...variants.map(name => 'app-' + name)])
   if (up.code !== 0) throw new Error(`the app variants do not start: ${failure(up)}`)
-  for (const name of ['postgres', 'mariadb', 'mysql', 'history', 'live', 'idle', 'down', 'oidc']) {
+  for (const name of variants) {
     await waitFor(`app-${name}`, async () => (await fetch(`http://127.0.0.1:${state.ports[name]}/healthz`)).ok, 120)
   }
   // the realm is imported once its discovery document answers

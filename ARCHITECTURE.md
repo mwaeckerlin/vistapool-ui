@@ -67,7 +67,7 @@ grafana --> prometheus : queries
 ## 4. Solution Strategy
 
 - One Rust service (axum) serves the interface, reads the controller and records; the browser application is Leptos compiled to WebAssembly and embedded in the binary, as in meiertobler-ui.
-- One reader: the recorder task reads the status page and every optional source that is on once per `RECORDER_INTERVAL`, with or without a database, and keeps the last results in memory. The pages and the metrics show those results; no page view and no scrape reaches the controller.
+- One reader: the recorder task polls the configured sources once per `RECORDER_INTERVAL`, with or without a database, and keeps the last results in memory. The pages and the metrics show those results; no page view and no scrape reaches the controller.
 - Two interfaces: `Source` for the status page, which only reads, and `ControlSource` for the optional sources, which read and write the points of `readings::points`. A write follows the pattern of meiertobler-ui's device writes: check, confirmation in the browser, write, read-back, change log with user and outcome.
 
 ## 5. Building Block View
@@ -221,7 +221,7 @@ The page links `ui-kit.css` first, the stylesheet of ui-kit with its palette lay
 
 ### 9.1 The sources of the values
 
-The status page is always on, because it answers without login and without extra hardware. The two other sources are optional; each is on where its settings are set.
+The recorder uses the status page if its URL is configured, or by default if no gateway or cloud is configured. Each gateway or cloud configured through its own settings can provide measurements independently. The recorder keeps the status page's numbers where available and fills in missing measurements from Modbus, then the cloud.
 
 | Source | Gain | Price | What the owner provides |
 | --- | --- | --- | --- |

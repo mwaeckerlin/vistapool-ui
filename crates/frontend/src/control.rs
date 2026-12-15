@@ -233,7 +233,7 @@ fn SourceTable(source: SourceView) -> impl IntoView {
     let values = source.values.clone().unwrap_or_default();
     let rows = POINTS
         .iter()
-        .filter(|p| values.contains_key(p.key))
+        .filter(|p| values.get(p.key).is_some_and(|value| !value.is_null() || source.writable.iter().any(|key| key == p.key)))
         .map(|point| {
             let current = RwSignal::new(values[point.key].clone());
             let editable = source.writable.iter().any(|k| k == point.key);

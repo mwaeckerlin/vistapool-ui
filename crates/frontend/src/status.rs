@@ -33,6 +33,11 @@ pub fn current() -> Option<Result<CurrentAnswer, Failure>> {
     CURRENT.with(|c| c.get())
 }
 
+/// Measurements returned by the last successful round, including during a connection failure.
+pub fn measurements() -> Option<BTreeMap<String, readings::Reading>> {
+    current().and_then(Result::ok).and_then(|answer| answer.readings)
+}
+
 /// Whether and how the service records the history; none before its answer.
 pub fn recorder() -> Option<Result<RecorderInfo, Failure>> {
     RECORDER.with(|r| r.get())

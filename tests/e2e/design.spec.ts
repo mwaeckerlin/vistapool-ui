@@ -50,9 +50,9 @@ test('F17 a controller that does not answer turns the state in the header to an 
 
 test('F18 the level sets the cards of the overview, the help and the settings in the menu', async ({ page }) => {
   await overview(page, 'mariadb')
-  // «Standard» is the level of a new browser: every value and every chart
-  const standard = ['temperature', 'ph', 'orp', 'chlorine', 'conductivity', 'chart:temperature', 'chart:ph', 'chart:orp', 'chart:chlorine', 'chart:conductivity']
-  expect((await shownCards(page)).sort()).toEqual([...standard].sort())
+  // «Standard» is the level of a new browser: every available value and its chart.
+  const standard = ['temperature', 'ph', 'orp', 'conductivity', 'chart:temperature', 'chart:ph', 'chart:orp', 'chart:conductivity']
+  await expect.poll(async () => (await shownCards(page)).sort()).toEqual([...standard].sort())
   await openMenu(page)
   await expect(page.getByRole('navigation', { name: 'Seiten' }).getByRole('link', { name: 'Einstellungen' })).toHaveCount(0)
   await chooseLevel(page, 'beginner')
@@ -75,9 +75,9 @@ test('F18 the level sets the cards of the overview, the help and the settings in
 
 test('F16 a card is removed, an own chart is added and a removed card comes back, and the board stays so', async ({ page }) => {
   await overview(page, 'mariadb')
-  await card(page, 'chart:chlorine').locator('button.chart-menu-button').click()
-  await card(page, 'chart:chlorine').locator('[data-board-action="remove"]').click()
-  await expect(card(page, 'chart:chlorine')).toHaveCount(0)
+  await card(page, 'chart:orp').locator('button.chart-menu-button').click()
+  await card(page, 'chart:orp').locator('[data-board-action="remove"]').click()
+  await expect(card(page, 'chart:orp')).toHaveCount(0)
   // an own chart of the water temperature and the pH: one band per unit
   await page.locator('button.chart-add').click()
   const editor = page.locator('dialog.chart-editor')
@@ -95,13 +95,13 @@ test('F16 a card is removed, an own chart is added and a removed card comes back
   // the removed chart comes back from the list of the existing cards
   await page.locator('button.chart-add').click()
   await editor.getByRole('button', { name: 'Messwerte und Vorlagen' }).click()
-  await editor.locator('select').first().selectOption('chart:chlorine')
+  await editor.locator('select').first().selectOption('chart:orp')
   await editor.getByRole('button', { name: 'Hinzufügen', exact: true }).click()
-  await expect(card(page, 'chart:chlorine')).toHaveCount(1)
+  await expect(card(page, 'chart:orp')).toHaveCount(1)
   // the board stays as the user left it in this browser
   await page.reload()
   await expect(card(page, 'custom:1')).toBeVisible()
-  await expect(card(page, 'chart:chlorine')).toHaveCount(1)
+  await expect(card(page, 'chart:orp')).toHaveCount(1)
 })
 
 test('F3 F16 a chart of a card shows its readings and its values as a table', async ({ page }) => {

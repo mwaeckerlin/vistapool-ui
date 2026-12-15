@@ -201,11 +201,11 @@ struct Shown {
 
 /// Every card the board can show: a value card and a chart card per reading, and the charts the
 /// user added.
-fn cards(shown: &Shown, data: Memo<Result<Drawn, Failure>>) -> Vec<Card> {
+fn cards(shown: &Shown, available: &[Kind], data: Memo<Result<Drawn, Failure>>) -> Vec<Card> {
     let saved = ui_kit::view::Layout { custom: shown.custom.clone(), chart_series: shown.chart_series.clone(), display: shown.display.clone(), ..Default::default() };
     let selected = |key: &str, native: &[String]| -> Vec<Kind> {
         let keys = saved.chart_series.get(key).or_else(|| saved.custom.get(key)).cloned().unwrap_or_else(|| native.to_vec());
-        keys.iter().filter_map(|k| kind_of(k)).collect()
+        keys.iter().filter_map(|k| kind_of(k)).filter(|kind| available.contains(kind)).collect()
     };
     let mut cards = Vec::new();
     for kind in Kind::ALL {
@@ -238,7 +238,7 @@ fn cards(shown: &Shown, data: Memo<Result<Drawn, Failure>>) -> Vec<Card> {
     }
     for (key, series) in &saved.custom {
         let kinds = selected(key, series);
-        let name = kinds.iter().map(|k| reading_name(*k)).collect::<Vec<_>>().join(", ");
+        let name = series.iter().filter_map(|key| kind_of(key)).map(reading_name).collect::<Vec<_>>().join(", ");
         let name = if name.is_empty() { t("ui.board.custom") } else { name };
         cards.push(Card {
             key: key.clone(),
@@ -257,11 +257,12 @@ fn cards(shown: &Shown, data: Memo<Result<Drawn, Failure>>) -> Vec<Card> {
 
 /// The readings an own chart or a card can show, with their current value.
 fn options() -> Vec<SeriesOption> {
-    let answer = status::current().and_then(Result::ok);
+    let measurements = status::measurements().unwrap_or_default();
     Kind::ALL
         .into_iter()
         .map(|kind| {
-            let current_value = answer.as_ref().and_then(|a| a.readings.as_ref()).and_then(|r| r.get(kind.key())).and_then(|r| r.number()).map(|v| value_text(kind, v));
+            let current_value = measurements.get(kind.key()).and_then(readings::Reading::number).map(|v| value_text(kind, v));
+            let no_reading = current_value.is_none();
             SeriesOption {
                 key: kind.key().to_owned(),
                 name: reading_name(kind),
@@ -271,7 +272,7 @@ fn options() -> Vec<SeriesOption> {
                 current_value,
                 numeric: true,
                 search_aliases: String::new(),
-                no_reading: false,
+                no_reading,
                 inactive: false,
             }
         })
@@ -367,11 +368,14 @@ pub fn Overview() -> impl IntoView {
         let saved = layout();
         Shown { custom: saved.custom, chart_series: saved.chart_series, display: saved.display }
     });
-    // the cards are drawn anew only when the language or what a card shows changes; their values
-    // follow the answers inside each card
+    let available = Memo::new(move |_| {
+        let measurements = status::measurements().unwrap_or_default();
+        Kind::ALL.into_iter().filter(|kind| measurements.get(kind.key()).and_then(readings::Reading::number).is_some()).collect::<Vec<_>>()
+    });
+    // Regenerate card definitions when the effective selection changes. Values update inside cards.
     let all_cards = Signal::derive(move || {
         let _ = ui_kit::text::language();
-        shown.with(|s| cards(s, data))
+        available.with(|kinds| shown.with(|s| cards(s, kinds, data)))
     });
     let rows = Signal::derive(|| ROWS.iter().map(|(id, title)| Row { id, title: t(title) }).collect::<Vec<_>>());
     let default_keys = Signal::derive(move || defaults(level()));

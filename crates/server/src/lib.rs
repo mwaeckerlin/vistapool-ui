@@ -16,7 +16,10 @@ use std::sync::Arc;
 /// Builds the state from the settings: the source, OpenID Connect, the metrics token and, where a
 /// database is set, the history store with the stored values of the settings dialog.
 pub async fn build(settings: settings::Settings) -> Result<Arc<app::AppState>, String> {
-    let source = source::LocalPage::new(&settings.device_url, settings.operating.device_timeout)?;
+    let source = settings.device_url.as_deref()
+        .map(|url| source::LocalPage::new(url, settings.operating.device_timeout))
+        .transpose()?
+        .map(|source| Box::new(source) as Box<dyn source::Source>);
     let url = match &settings.database {
         Some(database) => {
             let password = match (&database.password, &database.password_file) {
@@ -67,7 +70,7 @@ pub async fn build(settings: settings::Settings) -> Result<Arc<app::AppState>, S
         }
         None => tracing::info!("the cloud source is off: VISTAPOOL_CLOUD_EMAIL_FILE and VISTAPOOL_CLOUD_PASSWORD_FILE are not set"),
     }
-    let mut state = app::AppState::new(settings, Box::new(source), store);
+    let mut state = app::AppState::new(settings, source, store);
     state.controls = controls;
     state.oidc = oidc;
     state.metrics_token = metrics_token;

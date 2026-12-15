@@ -30,6 +30,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What the last reads of the controller gave.
 #[derive(Clone, Debug, Default)]
 pub struct Current {
+    pub source: Option<&'static str>,
     /// The last page read; it stays after a failed read, which `error` names.
     pub page: Option<StatusPage>,
     /// The time of the last successful read.
@@ -50,8 +51,8 @@ pub struct Current {
 
 pub struct AppState {
     pub settings: Settings,
-    pub source: Box<dyn Source>,
-    /// The optional sources that are on: the Modbus gateway, the cloud.
+    pub source: Option<Box<dyn Source>>,
+    /// The configured Modbus and cloud sources.
     pub controls: Vec<crate::control::Control>,
     pub sessions: Sessions,
     pub store: Option<Store>,
@@ -72,9 +73,9 @@ pub struct AppState {
 type Shared = Arc<AppState>;
 
 impl AppState {
-    pub fn new(settings: Settings, source: Box<dyn Source>, store: Option<Store>) -> AppState {
+    pub fn new(settings: Settings, source: Option<Box<dyn Source>>, store: Option<Store>) -> AppState {
         let operating = settings.operating;
-        source.set_timeout(operating.device_timeout);
+        if let Some(source) = &source { source.set_timeout(operating.device_timeout); }
         let current = Current { poll_errors: REASONS.iter().map(|r| (*r, 0)).collect(), ..Current::default() };
         AppState {
             sessions: Sessions::new(operating.session_idle, operating.session_max_age),
@@ -93,14 +94,14 @@ impl AppState {
     }
 
     /// Takes the result of a read at `t` into the state the pages and the metrics show.
-    pub fn note_poll(&self, t: i64, result: Result<StatusPage, SourceError>) {
+    pub fn note_poll(&self, t: i64, source: &'static str, result: Result<StatusPage, SourceError>) {
         let mut current = self.current.lock().expect("current lock");
+        current.source = Some(source);
         current.attempt_at = Some(t);
         match result {
             Ok(page) => {
                 for kind in Kind::ALL {
-                    let missing = page.readings.get(kind.key()).and_then(Reading::number).is_none();
-                    if missing {
+                    if matches!(page.readings.get(kind.key()), Some(Reading::Unreadable { .. })) {
                         current.problem_since.entry(kind.key().to_owned()).or_insert(t);
                     } else {
                         current.problem_since.remove(kind.key());
@@ -143,7 +144,7 @@ impl AppState {
     pub fn apply_dialog(&self, dialog: BTreeMap<String, String>) -> Result<Operating, crate::settings::SettingsError> {
         let dialog = if self.dialog_enabled() { dialog } else { BTreeMap::new() };
         let operating = crate::operating::resolve(&self.settings.variables, &dialog)?;
-        self.source.set_timeout(operating.device_timeout);
+        if let Some(source) = &self.source { source.set_timeout(operating.device_timeout); }
         for control in &self.controls {
             control.source.set_timeout(operating.device_timeout);
         }
@@ -273,11 +274,15 @@ async fn oidc_callback(State(state): State<Shared>, Query(query): Query<std::col
     };
     let active = state.sessions.create(Some(identity.name.clone()), Some(identity.id_token), identity.may_configure);
     tracing::info!(user = %identity.name, "OpenID Connect sign-in");
-    continue_to(&state.settings.base_path, vec![state.cookie(SESSION_COOKIE, &active.id, "Strict", None), state.cookie(FLOW_COOKIE, "", "Lax", Some(0))])
+    let target = format!("{}?oidc_complete=1", state.settings.base_path);
+    continue_to(&target, vec![state.cookie(SESSION_COOKIE, &active.id, "Strict", None), state.cookie(FLOW_COOKIE, "", "Lax", Some(0))])
 }
 
-fn error_body(error: &SourceError) -> Value {
-    let api = ApiError::source(error);
+fn error_body(source: Option<&str>, error: &SourceError) -> Value {
+    let api = match source {
+        Some(source) if source != "local_page" => ApiError::source_of(source, error),
+        _ => ApiError::source(error),
+    };
     json!({ "code": api.code, "message": api.message, "params": api.params })
 }
 
@@ -301,28 +306,26 @@ async fn current(State(state): State<Shared>, headers: HeaderMap, Query(query): 
         "node_uuid": current.page.as_ref().and_then(|p| p.node_uuid.clone()),
         "read_at": current.read_at,
         "attempt_at": current.attempt_at,
-        "error": current.error.as_ref().map(error_body),
+        "error": current.error.as_ref().map(|error| error_body(current.source, error)),
         "error_since": current.error_since,
         "interval_seconds": state.operating().recorder_interval.as_secs_f64(),
     })))
 }
 
-/// The failed read of the controller and every value without a number, each with its start.
+/// The failed read of the controller and unreadable measurements, each with its start.
 async fn problems(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     session(&state, &headers)?;
     let current = state.current.lock().expect("current lock").clone();
     let mut list = Vec::new();
     if let Some(error) = &current.error {
-        let body = error_body(error);
+        let body = error_body(current.source, error);
         list.push(json!({ "subject": "device", "code": body["code"], "params": body["params"], "since": current.error_since }));
     }
     if let Some(page) = &current.page {
         for kind in Kind::ALL {
             let (code, params) = match page.readings.get(kind.key()) {
-                Some(Reading::NotAvailable) => ("not_available", json!({})),
-                Some(Reading::Missing) | None => ("missing", json!({})),
                 Some(Reading::Unreadable { text }) => ("unreadable", json!({ "text": text })),
-                Some(Reading::Value { .. }) => continue,
+                _ => continue,
             };
             list.push(json!({ "subject": kind.key(), "code": code, "params": params, "since": current.problem_since.get(kind.key()) }));
         }
@@ -333,10 +336,20 @@ async fn problems(State(state): State<Shared>, headers: HeaderMap) -> Result<Jso
 /// Where the values come from: the address, the kind of source, the controller's id and the version.
 async fn system(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     session(&state, &headers)?;
-    let node_uuid = state.current.lock().expect("current lock").page.as_ref().and_then(|p| p.node_uuid.clone());
+    let (source, node_uuid) = {
+        let current = state.current.lock().expect("current lock");
+        (current.source, current.page.as_ref().and_then(|page| page.node_uuid.clone()))
+    };
+    let source = source.or_else(|| state.source.as_ref().map(|source| source.kind()))
+        .or_else(|| state.controls.first().map(|control| control.source.id()));
+    let device_url = match source {
+        Some("local_page") => state.settings.device_url.as_deref().map(crate::settings::loggable_url),
+        Some(id) => state.controls.iter().find(|control| control.source.id() == id).map(|control| control.source.address()),
+        None => None,
+    };
     Ok(Json(json!({
-        "device_url": crate::settings::loggable_url(&state.settings.device_url),
-        "source": state.source.kind(),
+        "device_url": device_url,
+        "source": source,
         "node_uuid": node_uuid,
         "version": VERSION,
     })))

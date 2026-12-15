@@ -21,14 +21,14 @@ The test `F8 the metrics listener answers …` writes the exposition it scraped 
 - **F1** `tests/e2e/overview.spec.ts` › F1 F2 the overview shows the values of the stored status page: the stored page gives 28.2 °C, 7.00, 7.47 mV and «nicht verfügbar» twice; every request the fake received is a GET of its root
 - **F1** `tests/e2e/overview.spec.ts` › F1 F2 a changed value, a missing row and a text reach the cards at the next read: `&deg;`, a decimal comma, a removed row («fehlt») and a text («unlesbar», error marker)
 - **F1**, **F13** `tests/e2e/metrics.spec.ts` › F1 F13 the service only reads the controller: one GET of its root per read, never a write
-- **F2** `tests/e2e/overview.spec.ts` › F1 F2 the overview shows the values of the stored status page; F1 F2 a changed value …: the state line, the cards and their markers
+- **F2** `tests/e2e/overview.spec.ts` › F1 F2 the overview shows local readings and supplements them from other sources; F1 F2 unavailable measurements disappear and return after the next successful read: the cards and charts, and live availability on the System page
 - **F2** `tests/e2e/overview.spec.ts` › F2 every text of the overview reads in German and nothing scrolls sideways at 400 px: no missing key, no horizontal overflow, narrow drawings
-- **F3** `tests/e2e/overview.spec.ts` › F3 F4 the recorded history draws a chart per value for every period: the four period buttons, raw for 24 hours and aggregates for longer, a line per value with points, the empty chart of a value that is not available, the note of ORP on its card, the table view from the menu of the card; the variant `history` with a fake controller and a MariaDB database of its own
-- **F3** `tests/e2e/overview.spec.ts` › F3 without a database the charts show the values read since the page opened: no period buttons, the empty chart of a value that is not available after a read of the reset page, a line after a changed value
+- **F3** `tests/e2e/overview.spec.ts` › F3 F4 the recorded history draws a chart per value for every period: four periods, a line per available measurement, and the chart's table view
+- **F3** `tests/e2e/overview.spec.ts` › F3 without a database the charts show the values read since the page opened: no period buttons, an unavailable chart is hidden, a line appears after a changed value
 - **F4** `tests/e2e/overview.spec.ts` › F3 F4 the recorded history draws a chart per value for every period: the recorded values of MariaDB reach the chart
 - **F5** `tests/e2e/failures.spec.ts` › F5 a controller that does not answer is named on the overview and the errors page: `device_unreachable`
 - **F5** `tests/e2e/failures.spec.ts` › F5 a failed read (device_status / device_timeout / device_unreadable) keeps the last values, marked as old, and names the cause: status 500, a timeout of 3 s, a page without rows; the state returns after the reset
-- **F5** `tests/e2e/failures.spec.ts` › F5 the errors page lists every value without a number, and none when every value is there
+- **F5** `tests/e2e/failures.spec.ts` › F5 the errors page lists unreadable measurements and omits absent sensors
 - **F6** `tests/e2e/settings.spec.ts` › F6 the settings stand in their groups, each with its source, its button and its help: groups and fields by name and order, the source, «Speichern» disabled at the value in effect, the placeholder «unbefristet», the help popover
 - **F6**, **F7** `tests/e2e/settings.spec.ts` › F6 F7 a saved value applies, enters the change log without a user and returns to the variable: the source, the default beside it, the log entry «15m → 20m» «ohne Anmeldung», the filter, «Vorgabe verwenden»
 - **F6** `tests/e2e/settings.spec.ts` › F6 a value outside its bounds is refused with its reason and changes nothing: above the maximum, no duration, no CSRF token (403)
@@ -37,11 +37,13 @@ The test `F8 the metrics listener answers …` writes the exposition it scraped 
 - **F6**, **F7**, **F9** `tests/e2e/oidc.spec.ts` › F6 F7 F9 only OIDC_ADMIN_GROUP changes the settings, and the change log names the user: home-user read-only and refused by the API, admin-user saves, the log names admin-user
 - **F8** `tests/e2e/metrics.spec.ts` › F8 the metrics listener answers only with the token and names every value of the status page: 401 without and with a wrong token, the content type, every family with HELP before TYPE, the values of the stored page, `vistapool_reading_missing`, no exposition on the interface port; writes `tests/fixtures/metrics-exposition.txt`
 - **F8** `tests/e2e/metrics.spec.ts` › F8 a failed read clears the values, counts its reason and tells whether the controller answered: status 500 counts `http` with reachable 1, a timeout counts `timeout` with reachable 0, the values return after the reset
-- **F9** `tests/e2e/oidc.spec.ts` › F9 without a sign-in the interface shows only the way to the identity provider: every API answers 401
+- **F9** `tests/e2e/oidc.spec.ts` › F9 without a session VistaPool opens the identity provider directly: data APIs answer 401
+- **F9** `tests/e2e/oidc.spec.ts` › F9 an existing provider session opens the original VistaPool address: the browser returns to the same path, query and fragment
 - **F9** `tests/e2e/oidc.spec.ts` › F9 a member of the group Home signs in below the base path and sees the values: the cookie `HttpOnly`, `SameSite=Strict`, path `/vistapool/`
 - **F9** `tests/e2e/oidc.spec.ts` › F9 the service refuses a user outside the group Home: `oidc_group`
 - **F9** `tests/e2e/oidc.spec.ts` › F9 a tampered state is refused: `oidc_state`
 - **F9** `tests/e2e/oidc.spec.ts` › F9 logout ends the session here and at the provider
+- **F15** `tests/e2e/control.spec.ts` › F15 cloud measurements reach the overview without a Wi-Fi module: cloud-only measurements, healthy status and the cloud address on System
 - **F9** `tests/e2e/pages.spec.ts` › F9 without OpenID Connect an expired session shows the reason and continues with a new one: the variant `idle` with an idle timeout of 3s, the system page left open while its header reads the state of the controller, the reason shown by the page within 30s, the service answering `session_expired`, and «Weiter» drawing the same page again in a new session
 - **F10** `tests/e2e/pages.spec.ts` › F10 the browser language fr-CH / it-CH / en-GB picks its language, and the selector switches to German and back: the name of a card, the selector of the account menu
 - **F11** `tests/e2e/pages.spec.ts` › F11 the help of a value explains it, and the help of ORP names the open scaling: two paragraphs, the close button, the link to the settings

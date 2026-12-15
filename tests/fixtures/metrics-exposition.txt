@@ -1,42 +1,45 @@
 # HELP vistapool_ui_build_info The version of vistapool-ui; the value is always 1.
 # TYPE vistapool_ui_build_info gauge
-vistapool_ui_build_info{version="0.1.0"} 1
+vistapool_ui_build_info{version="0.1.3"} 1
 # HELP vistapool_device_reachable 1 when the controller answered the last read, 0 when it did not; absent before the first read.
 # TYPE vistapool_device_reachable gauge
 vistapool_device_reachable 1
-# HELP vistapool_last_successful_poll_timestamp_seconds Unix time of the last read that gave a status page.
+# HELP vistapool_last_successful_poll_timestamp_seconds Unix time of the last round with a successful source read.
 # TYPE vistapool_last_successful_poll_timestamp_seconds gauge
-vistapool_last_successful_poll_timestamp_seconds 1797042794
+vistapool_last_successful_poll_timestamp_seconds 1797343240
 # HELP vistapool_poll_errors_total Failed reads of the controller since the start, by reason.
 # TYPE vistapool_poll_errors_total counter
-vistapool_poll_errors_total{reason="http"} 1
-vistapool_poll_errors_total{reason="parse"} 1
+vistapool_poll_errors_total{reason="http"} 0
+vistapool_poll_errors_total{reason="parse"} 0
 vistapool_poll_errors_total{reason="rejected"} 0
-vistapool_poll_errors_total{reason="timeout"} 1
+vistapool_poll_errors_total{reason="timeout"} 0
 vistapool_poll_errors_total{reason="unauthorized"} 0
 vistapool_poll_errors_total{reason="unreachable"} 0
 # HELP vistapool_recorder_last_write_timestamp_seconds Unix time of the last round whose values the database accepted.
 # TYPE vistapool_recorder_last_write_timestamp_seconds gauge
-vistapool_recorder_last_write_timestamp_seconds 1797042794
+vistapool_recorder_last_write_timestamp_seconds 1797343240
 # HELP vistapool_recorder_interval_seconds The interval between two reads of the controller.
 # TYPE vistapool_recorder_interval_seconds gauge
 vistapool_recorder_interval_seconds 2
-# HELP vistapool_water_temperature_celsius Water temperature as the status page of the controller shows it.
+# HELP vistapool_water_temperature_celsius Water temperature in degrees Celsius.
 # TYPE vistapool_water_temperature_celsius gauge
 vistapool_water_temperature_celsius 28.2
-# HELP vistapool_ph pH value as the status page of the controller shows it.
+# HELP vistapool_ph pH value.
 # TYPE vistapool_ph gauge
 vistapool_ph 7
-# HELP vistapool_orp_millivolts Redox potential (ORP) as the status page of the controller shows it, in the unit it names (mV).
+# HELP vistapool_orp_millivolts Redox potential (ORP) in the millivolts reported by the source.
 # TYPE vistapool_orp_millivolts gauge
 vistapool_orp_millivolts 7.47
-# HELP vistapool_reading_missing 1 when the status page has no number for the value: not available, no row or no number.
+# HELP vistapool_conductivity_percent Conductivity as a percentage.
+# TYPE vistapool_conductivity_percent gauge
+vistapool_conductivity_percent 45
+# HELP vistapool_reading_missing 1 when no configured source supplied a number for the measurement in the last successful round.
 # TYPE vistapool_reading_missing gauge
 vistapool_reading_missing{reading="temperature"} 0
 vistapool_reading_missing{reading="ph"} 0
 vistapool_reading_missing{reading="orp"} 0
 vistapool_reading_missing{reading="chlorine"} 1
-vistapool_reading_missing{reading="conductivity"} 1
+vistapool_reading_missing{reading="conductivity"} 0
 # HELP vistapool_source_enabled 1 when the optional source (modbus, cloud) is on, 0 when its settings are not set.
 # TYPE vistapool_source_enabled gauge
 vistapool_source_enabled{source="modbus"} 1
@@ -47,8 +50,8 @@ vistapool_source_reachable{source="modbus"} 1
 vistapool_source_reachable{source="cloud"} 1
 # HELP vistapool_source_last_successful_poll_timestamp_seconds Unix time of the last successful read of the optional source.
 # TYPE vistapool_source_last_successful_poll_timestamp_seconds gauge
-vistapool_source_last_successful_poll_timestamp_seconds{source="modbus"} 1797042793
-vistapool_source_last_successful_poll_timestamp_seconds{source="cloud"} 1797042793
+vistapool_source_last_successful_poll_timestamp_seconds{source="modbus"} 1797343241
+vistapool_source_last_successful_poll_timestamp_seconds{source="cloud"} 1797343241
 # HELP vistapool_source_poll_errors_total Failed reads of the optional source since the start, by reason.
 # TYPE vistapool_source_poll_errors_total counter
 vistapool_source_poll_errors_total{source="modbus",reason="http"} 0

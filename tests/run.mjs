@@ -86,13 +86,14 @@ async function composeContract () {
   if (model.networks?.default?.labels?.['vistapool-ui.run'] !== 'contract') throw new Error('the default network carries no owner labels')
   const used = new Set(Object.values(model.services).map((s) => s.image))
   for (const tag of own) if (!used.has(tag)) throw new Error(`no service of the test stack runs ${tag}`)
-  const config = await run('docker', ['compose', 'config'], { quiet: true, env: { PORT: '', BIND_ADDRESS: '', VISTAPOOL_MODBUS_HOST: '', VISTAPOOL_DB_PASSWORD: 'contract' } })
+  const config = await run('docker', ['compose', 'config'], { quiet: true, env: { PORT: '', BIND_ADDRESS: '', VISTAPOOL_URL: '', VISTAPOOL_MODBUS_HOST: '', VISTAPOOL_DB_PASSWORD: 'contract' } })
   if (config.code !== 0) throw new Error(`the delivered compose file is invalid: ${failure(config)}`)
   // the host port of the delivered compose file: 8743 by default, onto 8080 in the container, bound to 127.0.0.1
   if (!/host_ip: 127\.0\.0\.1\s+target: 8080\s+published: "?8743"?/.test(config.output)) throw new Error(`the default host port is not 127.0.0.1:8743:\n${config.output}`)
-  if (!config.output.includes('VISTAPOOL_URL: http://vista-pool.home.arpa')) throw new Error(`the delivered compose file does not read the controller at http://vista-pool.home.arpa:\n${config.output}`)
+  if (!config.output.includes('VISTAPOOL_URL: ""')) throw new Error('the sample must leave the local URL unset so the service can select its configured sources')
   // the sample runs no container as root, keeps no capability and passes the password as a secret
-  const sample = JSON.parse((await run('docker', ['compose', 'config', '--format', 'json'], { quiet: true, env: { VISTAPOOL_DB_PASSWORD: 'contract' } })).output)
+  const sample = JSON.parse((await run('docker', ['compose', 'config', '--format', 'json'], { quiet: true, env: { VISTAPOOL_URL: 'off', VISTAPOOL_DB_PASSWORD: 'contract' } })).output)
+  if (sample.services['vistapool-ui'].environment.VISTAPOOL_URL !== 'off') throw new Error('the sample does not pass an explicit local URL setting through')
   for (const [name, service] of Object.entries(sample.services)) {
     if (!service.user || /^(root|0)(:|$)/.test(service.user)) throw new Error(`the sample runs ${name} as root`)
     if (!service.cap_drop?.includes('ALL')) throw new Error(`the sample keeps capabilities in ${name}`)

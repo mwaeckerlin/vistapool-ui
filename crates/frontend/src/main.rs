@@ -2,6 +2,7 @@
 //! the overview board, the charts, the help and the editors come from ui-kit, the shared design of
 //! the Meier Tobler interface.
 
+mod auth;
 mod changes;
 mod control;
 mod errors;
@@ -43,6 +44,7 @@ fn Navigation() -> impl IntoView {
     let logout = move |_: ()| {
         spawn_local(async move {
             let answer = post::<LogoutAnswer>("/api/logout", &json!({})).await;
+            if answer.is_ok() && state::oidc() { auth::signed_out(); }
             set_session(None);
             if let Some(target) = answer.ok().and_then(|a| a.logout_url) {
                 if let Some(window) = web_sys::window() {
@@ -92,35 +94,41 @@ fn Navigation() -> impl IntoView {
     }
 }
 
-/// Takes `?login_error=<code>` of a failed sign-in into the login page and removes it from the address.
-fn take_login_error() {
-    let Some(window) = web_sys::window() else { return };
-    let search = window.location().search().unwrap_or_default();
-    let code = search
-        .trim_start_matches('?')
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("login_error="))
-        .filter(|c| c.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_'))
-        .map(str::to_owned);
-    if let Some(code) = code {
-        set_login_reason(Some(code));
-        if let Ok(history) = window.history() {
-            let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&base()));
-        }
-    }
-}
-
 /// Reads the session; without OpenID Connect the service opens one for this browser.
 pub fn open_session(checked: Option<RwSignal<bool>>) {
     spawn_local(async move {
+        if state::auth_mode().is_none() {
+            match get::<AuthAnswer>("/api/auth").await {
+                Ok(auth) => {
+                    mark_auth_mode(&auth.mode);
+                    set_auth_mode(auth.mode);
+                }
+                Err(failure) => {
+                    set_login_reason(Some(failure.code()));
+                    if let Some(checked) = checked { checked.set(true); }
+                    return;
+                }
+            }
+        }
+        let oidc = state::oidc();
+        let landing = auth::landing();
         let result: Result<SessionInfo, Failure> = get("/api/session").await;
         match result {
             Ok(info) => {
+                if oidc && auth::signed_in(landing.complete) { return; }
                 set_login_reason(None);
                 set_session(Some(info));
             }
-            Err(Failure::Api { body, .. }) if body.code == "session_expired" => set_login_reason(Some(body.code)),
-            Err(_) => {}
+            Err(Failure::Api { status: 401, body }) if oidc && body.code == "no_session" => {
+                if let Some(error) = landing.error {
+                    set_login_reason(Some(error));
+                } else if landing.complete {
+                    set_login_reason(Some("oidc_session".into()));
+                } else if auth::start() {
+                    return;
+                }
+            }
+            Err(failure) => set_login_reason(Some(failure.code())),
         }
         if let Some(checked) = checked {
             checked.set(true);
@@ -139,14 +147,7 @@ fn mark_auth_mode(mode: &str) {
 #[component]
 fn App() -> impl IntoView {
     let checked = RwSignal::new(false);
-    take_login_error();
-    spawn_local(async move {
-        if let Ok(auth) = get::<AuthAnswer>("/api/auth").await {
-            mark_auth_mode(&auth.mode);
-            set_auth_mode(auth.mode);
-        }
-        open_session(Some(checked));
-    });
+    open_session(Some(checked));
     // with each session: the view of the user and the reads of the state of the pool controller;
     // the reads of an earlier session stop on their own (`state::is_current`)
     Effect::new(move |was: Option<u64>| {

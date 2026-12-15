@@ -2,7 +2,7 @@
 
 See the water temperature, pH, redox potential, chlorine and conductivity of your pool, follow them over days and years, feed them to Prometheus, and set the setpoints, the filtration, the light and the auxiliary relays. vistapool-ui reads a Sugar Valley / Hayward VistaPool pool controller over its Wi-Fi module and records the values in PostgreSQL, MariaDB or MySQL.
 
-The controller's Wi-Fi module serves a status page that shows the current values and keeps no history. vistapool-ui reads that page at a fixed interval, stores every change, draws the history and exports the values as Prometheus metrics; it never sends the status page a request that changes anything. Two optional sources read and write the controller itself: Modbus TCP through an RS485 gateway on the controller's bus, and the Vistapool cloud of the owner's account.
+vistapool-ui reads the configured sources at a fixed interval, stores every change, draws the history and exports the values as Prometheus metrics. It reads the local status page, Modbus TCP through an RS485 gateway, or the Vistapool cloud of the owner's account. Modbus and the cloud also support writes.
 
 [Features](FEATURES.md) · [Tests](TESTS.md) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Bugs](BUGS.md) · [Security workarounds](SECURITY-WORKAROUNDS.md)
 
@@ -42,7 +42,7 @@ Choose Deutsch, Français, Italiano or English in the account menu of the header
 
 The status page of the Wi-Fi module answers `GET /` with status 200 without any authentication: a single request on 2026-12-01 returned the page with no `WWW-Authenticate` header. Every device on the home network that reaches the module reads the pool values. The page itself shows values only and offers no form; `/api`, `/status` and `/json` answer 404, and the Modbus TCP port 502 refuses connections. Whether the module accepts writes on any other address was not tested, because this project sends the module no write. The Modbus port of the controller needs the RS485 gateway, and the Vistapool cloud needs the account of its owner.
 
-vistapool-ui itself signs in through OpenID Connect when `OIDC_ISSUER_URL` is set, and admits only the members of `OIDC_REQUIRED_GROUP`. Without OpenID Connect it needs no sign-in, like the controller. The sample compose file binds the port to 127.0.0.1 for that reason.
+When `OIDC_ISSUER_URL` is set, VistaPool opens the requested page with an active session. If the browser needs a session, VistaPool opens the identity provider directly and returns to the requested page after sign-in. The service admits members of `OIDC_REQUIRED_GROUP`. Without OpenID Connect it opens the requested page directly. The sample compose file binds the port to 127.0.0.1 for that configuration.
 
 ### Installation
 
@@ -66,7 +66,7 @@ The sample `docker-compose.yml` starts the interface with a MariaDB on `http://1
 
 **Vistapool cloud.** The account of the Vistapool app switches the source on: its e-mail address and password as two Docker secrets, `VISTAPOOL_CLOUD_EMAIL_FILE` and `VISTAPOOL_CLOUD_PASSWORD_FILE`. The login also needs `VISTAPOOL_CLOUD_API_KEY`, the web key of the Hayward cloud: the Vistapool web app at `https://hayward-europe.web.app/` sends it with every login, and the library `aioaquarite` carries it in its source. It is public and belongs to Hayward, so this repository does not contain it. The service signs in at Firebase as the app does, reads the pool document from Firestore and writes through the cloud function `sendPoolCommand`. Where the account holds several pools, `VISTAPOOL_CLOUD_POOL_ID` names one. The addresses of the cloud are settings with the addresses of the Hayward cloud as defaults; the tests point them at a fake. The service was built from the source of the library `aioaquarite`, which the Home Assistant integration «vistapool» uses, and never against the real cloud.
 
-Without these settings the service runs with the status page alone.
+Without gateway or cloud settings the service runs with the status page alone. Set the cloud variables and omit `VISTAPOOL_URL` to use the cloud alone. The System page lists which measurements the configured sources supply.
 
 ### Configuration
 
@@ -74,7 +74,7 @@ Every setting is an environment variable with a default. A secret comes from a f
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VISTAPOOL_URL` | `http://vista-pool.home.arpa` | The address of the controller's Wi-Fi module, `http://` or `https://`. |
+| `VISTAPOOL_URL` | `http://vista-pool.home.arpa` if neither Modbus nor the cloud is configured | The address of the controller's Wi-Fi module, `http://` or `https://`. Omit it or set it to `off` when using Modbus or the cloud without a Wi-Fi module. |
 | `VISTAPOOL_TIMEOUT` | `10s` | How long a read waits for the controller, the gateway or the cloud, from `1s` to `5m`. |
 | `VISTAPOOL_MODBUS_HOST` | none | Host name or address of the Modbus TCP gateway; set, the Modbus source is on. |
 | `VISTAPOOL_MODBUS_PORT` | `502` | Port of the gateway. |
@@ -130,13 +130,13 @@ With `METRICS_PORT=8619` the listener serves the Prometheus text format (`text/p
 | --- | --- | --- |
 | `vistapool_ui_build_info{version}` | gauge | 1, with the version of vistapool-ui. |
 | `vistapool_device_reachable` | gauge | 1 when the controller answered the last read, 0 when it did not; absent before the first read. |
-| `vistapool_last_successful_poll_timestamp_seconds` | gauge | Unix time of the last read that gave a status page. |
-| `vistapool_poll_errors_total{reason}` | counter | Failed reads of the status page since the start: `unreachable`, `timeout`, `http`, `parse`, `rejected`, `unauthorized`; each from 0. |
+| `vistapool_last_successful_poll_timestamp_seconds` | gauge | Unix time of the last round in which a configured source answered successfully. |
+| `vistapool_poll_errors_total{reason}` | counter | Rounds without a successful read since startup, by reason: `unreachable`, `timeout`, `http`, `parse`, `rejected`, `unauthorized`; each from 0. |
 | `vistapool_recorder_last_write_timestamp_seconds` | gauge | Unix time of the last round the database accepted; absent without a database. |
 | `vistapool_recorder_interval_seconds` | gauge | The read interval in effect. |
 | `vistapool_water_temperature_celsius` | gauge | Water temperature. |
 | `vistapool_ph` | gauge | pH value. |
-| `vistapool_orp_millivolts` | gauge | Redox potential as the status page writes it, in its unit mV (scaling open). |
+| `vistapool_orp_millivolts` | gauge | Redox potential in millivolts as the source reports it. Scaling of the local status page is open. |
 | `vistapool_chlorine_ppm` | gauge | Chlorine concentration. |
 | `vistapool_conductivity_percent` | gauge | Conductivity. |
 | `vistapool_reading_missing{reading}` | gauge | 1 when the page gave no number for `temperature`, `ph`, `orp`, `chlorine` or `conductivity`, else 0. |
@@ -191,7 +191,7 @@ services:
     secrets: [vistapool_oidc_secret, vistapool_db_password, vistapool_metrics_token, vistapool_cloud_email, vistapool_cloud_password]
 ```
 
-The Modbus line and the three cloud lines are optional; without them the service reads the status page alone.
+Use the lines for the sources installed or configured. For a cloud-only installation, omit `VISTAPOOL_URL` and the Modbus line, and provide the cloud account secrets and web key.
 
 The identity provider registers the redirect address `<PUBLIC_URL><BASE_PATH>auth/callback`, for example `https://swarm-01/vistapool/auth/callback`, and puts the group names into the claim `groups`.
 
@@ -228,7 +228,7 @@ The frontend takes its components and its stylesheet from `ui-kit`, the library 
 
 ## Internals
 
-The status page is always on: it needs no login and no gateway, and it only reads. The Modbus gateway and the cloud are optional and implement the interface `ControlSource`; ARCHITECTURE.md, chapter 9, compares the three sources and names what each needs. The redox setpoint of Modbus register 0x0508 is written in millivolts without a factor, as `python-neopool-modbus` reads it; its scaling is not documented there.
+The recorder uses the configured sources for current measurements and history. When several sources provide a measurement in the same round, the status page takes precedence, followed by Modbus and the cloud. The Modbus gateway and the cloud implement `ControlSource`. See ARCHITECTURE.md, chapter 9, for the source requirements. The redox setpoint of Modbus register 0x0508 is written in millivolts without a factor, as `python-neopool-modbus` reads it.
 
 ## License
 

@@ -7,7 +7,7 @@ services:
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8743}:8080"
     environment:
-      VISTAPOOL_URL: "${VISTAPOOL_URL:-http://vista-pool.home.arpa}"
+      VISTAPOOL_URL: "${VISTAPOOL_URL:-}"
       # empty: the Modbus source is off; the gateway is vista-pool-modbus.home.arpa once it is installed
       VISTAPOOL_MODBUS_HOST: "${VISTAPOOL_MODBUS_HOST:-}"
       # the address of the interface, which the start log names

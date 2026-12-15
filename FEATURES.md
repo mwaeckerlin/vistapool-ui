@@ -31,8 +31,8 @@ state "Einstellungen" as Settings
 Settings : {{salt\n{\n  Messintervall | "60s  " | aus der Umgebungsvariable\n  [Speichern] | [Umgebungsvariable verwenden]\n}\n}}
 state "Änderungen" as Changes
 Changes : {{salt\n{\n  Einstellung ^Alle Einstellungen^\n  {# Zeit | Einstellung | Änderung | Benutzer\n  01.12.2026 18:40 | Messintervall | 60s → 30s | home-user }\n}\n}}
-[*] --> Overview : without OpenID Connect
-[*] --> Login : with OpenID Connect
+[*] --> Overview : existing session or no OpenID Connect
+[*] --> Provider : when a session is required
 Login --> Provider : Anmelden
 Provider --> Overview : signed in, member of the group
 Provider --> Login : refused, wrong group, foreign state
@@ -56,7 +56,7 @@ Overview --> Login : Abmelden, session expired
 
 ### F1 Read the pool controller
 
-The service reads the status page of the controller's Wi-Fi module, which answers at its root address without a login, and takes from it the water temperature, the pH value, the redox potential (ORP), the chlorine concentration and the conductivity, and the node UUID of the module.
+The service reads water temperature, pH, redox potential (ORP), chlorine concentration and conductivity from the configured sources. The local status page also provides the node UUID of the Wi-Fi module.
 
 - Edge cases: a value the page reports as «not available» is not available; a row the page lacks is missing; a cell with a text or with another unit than the one the controller uses (°C, mV, ppm, %) is unreadable. Character references of the page (`&#176;`, `&deg;`, `&nbsp;`) read as their characters, and a decimal comma reads as a decimal point.
 - Error cases: no connection, no answer within the read timeout, an answer with a status other than 200, and a page without any known row are failed reads with their cause (F5).
@@ -68,9 +68,9 @@ The service reads the status page of the controller's Wi-Fi module, which answer
 The overview shows whether the controller answers and when it was read last, and a card per value with its name, its symbol, its value and unit, a state marker at the symbol and a help button (F11).
 
 - The cards follow the reads: the interface asks the service for the last read once per read interval, at least every 2 seconds, on every page (F17).
-- A value not available, missing or unreadable shows «nicht verfügbar», «fehlt» or «unlesbar» with a note; its marker is a warning, for unreadable an error.
+- Cards and charts appear as soon as a source delivers their measurements. The System page lists the availability of each measurement. Unreadable measurements appear on the Errors page.
 - After a failed read the cards keep the last values, marked as old, and the state line names the cause and since when it fails.
-- Before the first read the cards say «wird gelesen …».
+- Before the first read the overview and System show whether any measurement has arrived.
 
 ### F3 History per value
 
@@ -90,7 +90,7 @@ With a database the service stores the values of every read that changed, and an
 
 ### F5 Errors
 
-The page «Fehler» lists a failed read of the controller with its cause, and every value the last page gave no number for, each with the time since when it has been so. With every value there it says «Die letzte Messung hat jeden Wert geliefert.»; before the first read «Der Dienst hat die Poolsteuerung noch nicht gelesen.»
+The page «Fehler» lists failed reads and unreadable measurements with their cause and start time. A missing measurement is listed under «System».
 
 ### F6 Settings dialog
 
@@ -110,7 +110,7 @@ With `METRICS_PORT` set, a second listener serves `/metrics` in the Prometheus t
 
 ### F9 Sign-in
 
-With `OIDC_ISSUER_URL` set, the interface signs in through OpenID Connect (authorization code flow with PKCE) and admits only members of `OIDC_REQUIRED_GROUP`; logout ends the session at the provider too. Without OpenID Connect the interface needs no sign-in, as the controller itself needs none (README, «Login»). Sessions have no time limit unless the operator sets one; an expired session shows the reason.
+With `OIDC_ISSUER_URL` set, the interface opens the identity provider directly when the browser needs a session and returns to the requested page after sign-in. It uses the authorization code flow with PKCE and admits members of `OIDC_REQUIRED_GROUP`. Logout ends the session at the provider too. Without OpenID Connect the requested page opens directly. Sessions have no time limit unless the operator sets one. An expired session shows the reason.
 
 ### F10 Languages
 
@@ -133,7 +133,7 @@ One image `mwaeckerlin/vistapool-ui` without shell, run as an unprivileged user;
 With `VISTAPOOL_MODBUS_HOST` set, the service reads the controller over Modbus TCP through an RS485 gateway on its bus (port `VISTAPOOL_MODBUS_PORT`, default 502, unit `VISTAPOOL_MODBUS_UNIT_ID`, default 1) at every read interval, and the page «Steuerung» shows its points: water temperature, pH, redox potential, chlorine, conductivity, hydrolysis production; the setpoints pH high and low, redox, chlorine and hydrolysis; the filtration mode (manual, automatic, heating, smart, intelligent, backwash), the manual filter pump, the start and end of the filtration timers 1 to 3; the light; the relays AUX1 to AUX4.
 
 - Every read reads every page of the register map, and the system page lists every register (F12). A page the controller refuses that holds no point of «Steuerung» is left out and named on the system page; a refused page with a point fails the read.
-- A measurement of a module the controller does not detect reads «nicht verfügbar».
+- The System page lists measurements the controller does not provide.
 - Every point but the measurements can be written. «Speichern» checks the value against its bounds (pH 0 to 14, redox 0 to 1000 mV, chlorine 0 to 10 ppm, hydrolysis 0 to 100 g/h, a time of day, a known mode), asks for confirmation, writes, saves to EEPROM and applies, reads back and names what the controller reports: confirmed, another value, or a failed read-back. The change log names the write with its user, old and new value and outcome.
 - Error cases: the gateway does not answer, does not answer in time, or answers with a Modbus exception; the page names the cause with the source and the exception, the metrics count it. A gateway address with a port or a scheme stops the start with a message that names the variable.
 - Off, the page and the system page say which setting switches it on, and every write through it is refused.

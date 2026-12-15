@@ -97,11 +97,11 @@ impl Reading {
     }
 }
 
-/// Everything read from one status page.
+/// Measurements from a status page or combined from configured sources.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StatusPage {
     pub node_uuid: Option<String>,
-    /// Every value of `Kind::ALL`, by its key.
+    /// Readings by key. The status page parser also supplies explicit missing readings.
     pub readings: BTreeMap<String, Reading>,
     /// Rows the parser does not know: label and value as the page writes them.
     pub other_rows: Vec<(String, String)>,

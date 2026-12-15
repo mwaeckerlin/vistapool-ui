@@ -30,11 +30,11 @@ pub fn metric_of(kind: Kind) -> &'static str {
 
 fn help_of(kind: Kind) -> &'static str {
     match kind {
-        Kind::Temperature => "Water temperature as the status page of the controller shows it.",
-        Kind::Ph => "pH value as the status page of the controller shows it.",
-        Kind::Orp => "Redox potential (ORP) as the status page of the controller shows it, in the unit it names (mV).",
-        Kind::Chlorine => "Free chlorine as the status page of the controller shows it.",
-        Kind::Conductivity => "Conductivity as the status page of the controller shows it.",
+        Kind::Temperature => "Water temperature in degrees Celsius.",
+        Kind::Ph => "pH value.",
+        Kind::Orp => "Redox potential (ORP) in the millivolts reported by the source.",
+        Kind::Chlorine => "Free chlorine in parts per million.",
+        Kind::Conductivity => "Conductivity as a percentage.",
     }
 }
 
@@ -83,7 +83,7 @@ pub fn render(current: &Current, status: &RecorderStatus, interval_seconds: f64,
     let reachable: Vec<_> = current.reachable.map(|r| (vec![], if r { 1.0 } else { 0.0 })).into_iter().collect();
     out.family("vistapool_device_reachable", "gauge", "1 when the controller answered the last read, 0 when it did not; absent before the first read.", &reachable);
     let success: Vec<_> = current.read_at.map(|t| (vec![], t as f64)).into_iter().collect();
-    out.family("vistapool_last_successful_poll_timestamp_seconds", "gauge", "Unix time of the last read that gave a status page.", &success);
+    out.family("vistapool_last_successful_poll_timestamp_seconds", "gauge", "Unix time of the last round with a successful source read.", &success);
     let errors: Vec<_> = current.poll_errors.iter().map(|(reason, count)| (vec![("reason", (*reason).to_owned())], *count as f64)).collect();
     out.family("vistapool_poll_errors_total", "counter", "Failed reads of the controller since the start, by reason.", &errors);
     let written: Vec<_> = status.last_write.map(|t| (vec![], t as f64)).into_iter().collect();
@@ -100,7 +100,7 @@ pub fn render(current: &Current, status: &RecorderStatus, interval_seconds: f64,
             .iter()
             .map(|kind| (vec![("reading", kind.key().to_owned())], if page.readings.get(kind.key()).and_then(Reading::number).is_some() { 0.0 } else { 1.0 }))
             .collect();
-        out.family("vistapool_reading_missing", "gauge", "1 when the status page has no number for the value: not available, no row or no number.", &missing);
+        out.family("vistapool_reading_missing", "gauge", "1 when no configured source supplied a number for the measurement in the last successful round.", &missing);
     }
     let label = |id: &str| vec![("source", id.to_owned())];
     let enabled: Vec<_> = sources.iter().map(|(id, state)| (label(id), if state.is_some() { 1.0 } else { 0.0 })).collect();

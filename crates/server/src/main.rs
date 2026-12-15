@@ -22,7 +22,8 @@ async fn main() {
     let listen = format!("0.0.0.0:{LISTEN_PORT}");
     let settings = &state.settings;
     let address = settings.public_url.as_deref().map_or_else(|| listen.clone(), |url| format!("{}{}", loggable_url(url), settings.base_path));
-    tracing::info!(device = %loggable_url(&settings.device_url), "open {address}; the service listens on {listen} inside the container");
+    let device = settings.device_url.as_deref().map(loggable_url);
+    tracing::info!(?device, "open {address}; the service listens on {listen} inside the container");
     tracing::info!("{}", if state.store.is_some() { "the history is recorded in the database" } else { "the history is not recorded: no database, set MYSQL_HOST or POSTGRES_HOST" });
     spawn_background(state.clone());
     if let Some(port) = settings.metrics_port {

@@ -82,6 +82,8 @@ test('F8 the metrics listener answers only with the token and names every value 
 test('F8 a failed read clears the values, counts its reason and tells whether the controller answered', async () => {
   const before = await scrapeUntil('vistapool_device_reachable', (v) => v === 1)
   const http = sample(before, 'vistapool_poll_errors_total{reason="http"}') ?? 0
+  await setModbusMode('exception')
+  await setCloudMode('unauthorized')
   await setMode({ mode: 'status', status: 500 })
   let text = await scrapeUntil('vistapool_poll_errors_total{reason="http"}', (v) => (v ?? 0) > http)
   expect(sample(text, 'vistapool_device_reachable')).toBe(1)

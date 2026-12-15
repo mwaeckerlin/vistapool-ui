@@ -4,6 +4,7 @@ use crate::state::{Failure, get, login_reason, oidc, t, tf, url};
 use crate::widgets::ErrorBox;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use readings::{Kind, Reading};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -24,7 +25,7 @@ pub fn Login() -> impl IntoView {
     view! {
         <main class="login" id="main">
             <h1>{move || t("app.title")}</h1>
-            <p>{move || t(if oidc() { "login.oidc_intro" } else { "login.open_intro" })}</p>
+            <Show when=move || !oidc()><p>{move || t("login.open_intro")}</p></Show>
             {move || login_reason().map(|code| view! { <p class="message warning" role="alert" data-reason=code.clone()>{reason_text(&code)}</p> })}
             <Show
                 when=oidc
@@ -32,7 +33,8 @@ pub fn Login() -> impl IntoView {
             >
                 <p>
                     // rel="external": the router of the page leaves the click to the browser, which asks the server
-                    <a class="button primary" rel="external" href=url("auth/login")>{move || t("login.oidc")}</a>
+                    <a class="button primary" rel="external" href=url("auth/login")
+                        on:click=move |_| crate::auth::remember_destination()>{move || t("login.oidc")}</a>
                 </p>
             </Show>
             <ui_kit::header::LanguageChoice name="language" />
@@ -242,6 +244,22 @@ fn Sources() -> impl IntoView {
                                             <dt>{t("system.source_errors")}</dt>
                                             <dd data-field="errors">{failed.to_string()}</dd>
                                         </dl>
+                                        <details class="source-measurements">
+                                            <summary>{t("overview.values")}</summary>
+                                            <dl>
+                                                {readings::points::POINTS.iter().filter(|point| !point.writable).map(|point| {
+                                                    let label = match source.values.as_ref().map(|values| values.get(point.key).is_some_and(Value::is_number)) {
+                                                        Some(true) => "value.available",
+                                                        Some(false) => "value.not_available_short",
+                                                        None => "value.unknown",
+                                                    };
+                                                    view! {
+                                                        <dt>{crate::format::point_name(point.key)}</dt>
+                                                        <dd data-source-measurement=point.key>{t(label)}</dd>
+                                                    }
+                                                }).collect_view()}
+                                            </dl>
+                                        </details>
                                         {register_table(&source)}
                                     }
                                     .into_any()
@@ -260,6 +278,32 @@ fn Sources() -> impl IntoView {
 }
 
 #[component]
+fn Measurements() -> impl IntoView {
+    view! {
+        <section class="document" data-document="measurements">
+            <h2>{move || t("overview.values")}</h2>
+            <dl>
+                {move || {
+                    let measurements = crate::status::measurements();
+                    Kind::ALL.into_iter().map(|kind| {
+                        let (state, label) = match measurements.as_ref().map(|values| values.get(kind.key())) {
+                            Some(Some(Reading::Value { .. })) => ("available", "value.available"),
+                            Some(Some(Reading::Unreadable { .. })) => ("unreadable", "value.unreadable_short"),
+                            Some(_) => ("unavailable", "value.not_available_short"),
+                            None => ("unknown", "value.unknown"),
+                        };
+                        view! {
+                            <dt>{crate::format::reading_name(kind)}</dt>
+                            <dd data-measurement=kind.key() data-availability=state>{t(label)}</dd>
+                        }
+                    }).collect_view()
+                }}
+            </dl>
+        </section>
+    }
+}
+
+#[component]
 pub fn SystemPage() -> impl IntoView {
     view! {
         <section class="system">
@@ -267,6 +311,7 @@ pub fn SystemPage() -> impl IntoView {
             <div class="grid">
                 <Device />
                 <RecorderPanel />
+                <Measurements />
             </div>
             <Sources />
             <SettingsLink />

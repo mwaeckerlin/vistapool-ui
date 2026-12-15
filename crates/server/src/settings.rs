@@ -11,7 +11,7 @@ pub const LISTEN_PORT: u16 = 8080;
 #[derive(Clone, Debug)]
 pub struct Settings {
     /// The address of the controller's Wi-Fi module, without a trailing slash.
-    pub device_url: String,
+    pub device_url: Option<String>,
     /// The operating settings from their variables or defaults, before the settings dialog.
     pub operating: Operating,
     /// The text of every operating variable that is set, for the sources the dialog shows.
@@ -249,13 +249,10 @@ impl Settings {
     }
 
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Settings, SettingsError> {
-        let device_url = get("VISTAPOOL_URL").unwrap_or_else(|| "http://vista-pool.home.arpa".into());
-        let device_url = device_url.trim().trim_end_matches('/').to_owned();
-        url_host(&device_url)
-            .ok_or_else(|| SettingsError("VISTAPOOL_URL is no http or https address; write it like http://vista-pool.home.arpa".into()))?;
+        let device_url = get("VISTAPOOL_URL");
         let variables: BTreeMap<String, String> = FIELDS.iter().filter_map(|f| get(f.name).map(|v| (f.name.to_owned(), v))).collect();
         let mut settings = Settings {
-            device_url,
+            device_url: None,
             operating: crate::operating::resolve(&variables, &BTreeMap::new())?,
             variables,
             settings_dialog: match get("SETTINGS_DIALOG") {
@@ -332,6 +329,14 @@ impl Settings {
             }),
             _ => return Err(SettingsError("the cloud needs both VISTAPOOL_CLOUD_EMAIL_FILE and VISTAPOOL_CLOUD_PASSWORD_FILE, or neither".into())),
         };
+        settings.device_url = match device_url.as_deref().map(str::trim) {
+            None | Some("") if settings.modbus.is_some() || settings.cloud.is_some() => None,
+            None | Some("") => Some("http://vista-pool.home.arpa".into()),
+            Some("off") if settings.modbus.is_some() || settings.cloud.is_some() => None,
+            Some("off") => return Err(SettingsError("VISTAPOOL_URL=off requires a Modbus or cloud source".into())),
+            Some(url) if url_host(url).is_some() => Some(url.trim_end_matches('/').to_owned()),
+            Some(_) => return Err(SettingsError("VISTAPOOL_URL is no http or https address; write it like http://vista-pool.home.arpa".into())),
+        };
         if settings.metrics_token_file.is_some() && settings.metrics_port.is_none() {
             return Err(SettingsError("METRICS_TOKEN_FILE is set, but METRICS_PORT is not: set the port of the metrics listener".into()));
         }
@@ -383,7 +388,7 @@ mod tests {
     #[test]
     fn the_defaults() {
         let s = settings(&[]).expect("the service starts without any setting");
-        assert_eq!(s.device_url, "http://vista-pool.home.arpa");
+        assert_eq!(s.device_url.as_deref(), Some("http://vista-pool.home.arpa"));
         assert_eq!((s.base_path.as_str(), s.cookie_secure, s.settings_dialog), ("/", true, true));
         assert!(s.database.is_none() && s.oidc.is_none() && s.metrics_port.is_none());
         assert_eq!(s.operating.recorder_interval, Duration::from_secs(60));
@@ -406,7 +411,7 @@ mod tests {
     fn the_device_address_is_http_or_https_and_never_named_by_its_value() {
         let error = settings(&[("VISTAPOOL_URL", "ftp://user:SECRET@x/")]).unwrap_err();
         assert!(error.0.contains("VISTAPOOL_URL") && !error.0.contains("SECRET"), "{error}");
-        assert_eq!(settings(&[("VISTAPOOL_URL", "http://192.168.100.40/")]).unwrap().device_url, "http://192.168.100.40");
+        assert_eq!(settings(&[("VISTAPOOL_URL", "http://192.168.100.40/")]).unwrap().device_url.as_deref(), Some("http://192.168.100.40"));
         assert_eq!(loggable_url("http://user:SECRET@vista-pool:80/x?q=SECRET#SECRET"), "http://vista-pool:80/x");
         assert_eq!(loggable_url("SECRET"), "<no address>");
     }

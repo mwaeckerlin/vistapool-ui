@@ -1,3 +1,7 @@
+- 2026-12-15 **0.1.3**
+    - Open the identity provider directly when a new session is needed, and return to the requested page.
+    - Use Modbus or cloud measurements in the overview and history without a Wi-Fi module.
+    - Show available measurements and charts. List measurement availability under System.
 - 2026-12-14 **0.1.2**
     - the cloud source needs `VISTAPOOL_CLOUD_API_KEY`, the public web key of the Hayward cloud; the repository no longer contains it, and a cloud without the key stops the start with a message that names the variable
 - 2026-12-12 **0.1.1**

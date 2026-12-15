@@ -24,16 +24,16 @@ async function keycloak (page: Page, user: string): Promise<void> {
 
 async function signedIn (page: Page, user: string): Promise<void> {
   await page.goto(app())
-  await page.getByRole('link', { name: 'Anmelden' }).click()
   await keycloak(page, user)
   await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible({ timeout: signIn })
   await expect(page.locator('.reading-card').first()).toBeVisible()
   await expect(page.locator('.reading-card[data-state="loading"]')).toHaveCount(0)
 }
 
-test('F9 without a sign-in the interface shows only the way to the identity provider', async ({ page }) => {
+test('F9 without a session VistaPool opens the identity provider directly', async ({ page }) => {
   await page.goto(app())
-  await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible()
+  await expect(page.locator('input[name="username"]')).toBeVisible({ timeout: signIn })
+  await expect(page).toHaveURL(/\/realms\/vistapool\/protocol\/openid-connect\/auth/)
   await expect(page.locator('.reading-card')).toHaveCount(0)
   for (const path of ['api/current', 'api/history?series=ph&from=0&to=1', 'api/changes', 'api/operating', 'api/problems', 'api/system']) {
     expect((await page.request.get(`${app()}${path}`)).status(), path).toBe(401)
@@ -52,10 +52,20 @@ test('F9 a member of the group Home signs in below the base path and sees the va
 
 test('F9 the service refuses a user outside the group Home', async ({ page }) => {
   await page.goto(app())
-  await page.getByRole('link', { name: 'Anmelden' }).click()
   await keycloak(page, 'guest-user')
   await expect(page.locator('[data-reason="oidc_group"]')).toContainText('gehört nicht zur Gruppe', { timeout: signIn })
   expect((await page.context().cookies()).find((c) => c.name === 'sid')).toBeUndefined()
+})
+
+test('F9 an existing provider session opens the original VistaPool address', async ({ page }) => {
+  await signedIn(page, 'home-user')
+  await page.context().clearCookies({ name: 'sid' })
+  expect((await page.request.get(`${app()}api/session`)).status()).toBe(401)
+  const destination = `${app()}system?view=details#main`
+  await page.goto(destination)
+  await expect(page.locator('header.top .account-button .label')).toHaveText('home-user', { timeout: signIn })
+  await expect(page).toHaveURL(destination)
+  await expect(page.locator('main.login')).toHaveCount(0)
 })
 
 test('F9 a tampered state is refused', async ({ page }) => {

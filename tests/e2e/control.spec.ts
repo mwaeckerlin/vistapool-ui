@@ -1,7 +1,29 @@
 import { test, expect, type Page } from '@playwright/test'
-import { base, csrf, fake, reset } from './stack'
+import { base, csrf, fake, overview, reset, setMode, tile } from './stack'
 
 test.beforeEach(async () => { await reset() })
+
+test('F15 cloud measurements reach the overview without a Wi-Fi module', async ({ page }) => {
+  await overview(page, 'cloud')
+  await expect(tile(page, 'ph').locator('.value')).toHaveText('7.20')
+  await expect(page.locator('header.top .status')).toHaveAttribute('data-state', 'ok')
+  const problems = await (await page.request.get(`${base('cloud')}/api/problems`)).json()
+  expect(problems.problems).toEqual([])
+  await page.goto(`${base('cloud')}/system`)
+  await expect(page.locator('[data-document="device"] [data-field="device_url"]')).toHaveText('http://fake:8082/functions')
+  const measurements = page.locator('[data-source="cloud"] .source-measurements')
+  await measurements.getByText('Messwerte', { exact: true }).click()
+  await expect(measurements.locator('[data-source-measurement="ph"]')).toHaveText('verfügbar')
+  await expect(measurements.locator('[data-source-measurement="chlorine"]')).toHaveText('nicht verfügbar')
+})
+
+test('F14 F15 the overview continues with another source after the local status page fails', async ({ page }) => {
+  await overview(page, 'mariadb')
+  await expect(tile(page, 'ph').locator('.value')).toHaveText('7.00')
+  await setMode({ mode: 'status', status: 500 })
+  await expect(tile(page, 'ph').locator('.value')).toHaveText('7.20')
+  await expect(page.locator('header.top .status')).toHaveAttribute('data-state', 'ok')
+})
 
 /** The row of a point in the section of a source on the page «Steuerung». */
 const row = (page: Page, source: string, point: string) => page.locator(`section[data-source="${source}"] tr[data-point="${point}"]`)
@@ -31,7 +53,7 @@ test('F14 F15 the page names the values both sources read', async ({ page }) => 
     await expect(page.locator(`section[data-source="${source}"] [data-source-state]`)).toHaveAttribute('data-source-state', 'success')
     await expect(row(page, source, 'ph').locator('.value')).toHaveText('7.20')
     await expect(row(page, source, 'orp').locator('.value')).toHaveText('752 mV')
-    await expect(row(page, source, 'chlorine').locator('.value')).toHaveText('nicht verfügbar')
+    await expect(row(page, source, 'chlorine')).toHaveCount(0)
     await expect(row(page, source, 'filtration_mode').locator('.value')).toHaveText('Automatisch')
     await expect(row(page, source, 'filtration_timer1_start').locator('.value')).toHaveText('08:30')
     await expect(row(page, source, 'filtration_timer1_stop').locator('.value')).toHaveText('16:30')

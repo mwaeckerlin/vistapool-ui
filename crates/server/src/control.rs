@@ -89,13 +89,14 @@ impl Control {
     /// Reads the source once and keeps the result. While a write holds the source, the round
     /// leaves it out: the write reads the source itself, and the round does not wait for the
     /// read-back of the cloud, which takes up to 30 seconds.
-    pub async fn poll(&self) {
+    pub async fn poll(&self) -> Option<Result<BTreeMap<String, Value>, SourceError>> {
         let Ok(_one) = self.lock.try_lock() else {
             tracing::debug!(source = self.source.id(), "a write holds the source; this round leaves it out");
-            return;
+            return None;
         };
         let result = self.source.read().await;
-        self.note(unix_now(), result);
+        self.note(unix_now(), result.clone());
+        Some(result)
     }
 }
 

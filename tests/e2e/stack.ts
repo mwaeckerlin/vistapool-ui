@@ -13,7 +13,7 @@ function stack (): Stack {
   return state
 }
 
-export type Variant = 'postgres' | 'mariadb' | 'mysql' | 'history' | 'live' | 'idle' | 'down' | 'oidc'
+export type Variant = 'postgres' | 'mariadb' | 'mysql' | 'history' | 'live' | 'idle' | 'down' | 'oidc' | 'cloud'
 
 export const base = (variant: Variant): string => `http://127.0.0.1:${stack().ports[variant]}`
 export const password = (): string => stack().password

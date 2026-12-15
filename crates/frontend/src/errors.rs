@@ -1,5 +1,4 @@
-//! The page «Fehler»: a failed read of the controller and every value the last page gave no
-//! number for, each with the time since when it has been so.
+//! The page «Fehler»: failed reads and unreadable measurements with their start times.
 
 use crate::format::{date_time, failure_text, reading_name};
 use crate::state::{ErrorBody, Failure, get, t, tf};
@@ -32,8 +31,6 @@ fn subject_text(subject: &str) -> String {
 /// The sentence of a problem: a failed read names its cause, a value names why it has no number.
 fn problem_text(problem: &Problem) -> String {
     match problem.code.as_str() {
-        "not_available" => t("value.not_available"),
-        "missing" => t("value.missing"),
         "unreadable" => tf("value.unreadable", &[("text", problem.params.get("text").and_then(Value::as_str).unwrap_or_default().to_owned())]),
         _ => failure_text(&Failure::from(ErrorBody { code: problem.code.clone(), message: String::new(), params: problem.params.clone() })),
     }

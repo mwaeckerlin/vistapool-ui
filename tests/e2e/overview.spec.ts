@@ -8,15 +8,13 @@ test.beforeEach(async () => {
   resetAt = Date.now() / 1000
 })
 
-test('F1 F2 the overview shows the values of the stored status page', async ({ page }) => {
+test('F1 F2 the overview shows local readings and supplements them from other sources', async ({ page }) => {
   await overview(page, 'mariadb')
   await expect(tile(page, 'temperature').locator('.value')).toHaveText('28.2 °C')
   await expect(tile(page, 'ph').locator('.value')).toHaveText('7.00')
   await expect(tile(page, 'orp').locator('.value')).toHaveText('7.47 mV')
-  for (const reading of ['chlorine', 'conductivity']) {
-    await expect(tile(page, reading).locator('.value')).toHaveText('nicht verfügbar')
-    await expect(tile(page, reading)).toHaveAttribute('data-state', 'warning')
-  }
+  await expect(tile(page, 'conductivity').locator('.value')).toHaveText('45 %')
+  await expect(tile(page, 'chlorine')).toHaveCount(0)
   await expect(tile(page, 'temperature')).toHaveAttribute('data-state', 'ok')
   await expect(page.locator('.message.device')).toHaveAttribute('data-state', 'success')
   await expect(page.locator('.message.device')).toContainText('Zuletzt gelesen am')
@@ -24,19 +22,30 @@ test('F1 F2 the overview shows the values of the stored status page', async ({ p
   for (const r of await requests()) expect([r.method, r.path]).toEqual(['GET', '/'])
 })
 
-test('F1 F2 a changed value, a missing row and a text reach the cards at the next read', async ({ page }) => {
-  await overview(page, 'mariadb')
+test('F1 F2 unavailable measurements disappear and return after the next successful read', async ({ page, context }) => {
+  await overview(page, 'live')
+  const system = await context.newPage()
+  await system.goto(`${base('live')}/system`)
+  const availability = (reading: string) => system.locator(`[data-measurement="${reading}"]`)
+  await expect(availability('orp')).toHaveAttribute('data-availability', 'available')
+  await expect(availability('chlorine')).toHaveAttribute('data-availability', 'unavailable')
   await setRow('Temperature', '27.4 &deg;C')
   await setRow('pH', '7,35')
   await removeRow('ORP')
   await setRow('Chlorine concentration', 'error')
   await expect(tile(page, 'temperature').locator('.value')).toHaveText('27.4 °C')
   await expect(tile(page, 'ph').locator('.value')).toHaveText('7.35')
-  await expect(tile(page, 'orp').locator('.value')).toHaveText('fehlt')
-  await expect(tile(page, 'orp').locator('.note')).toContainText('keine Zeile')
-  await expect(tile(page, 'chlorine').locator('.value')).toHaveText('unlesbar')
-  await expect(tile(page, 'chlorine')).toHaveAttribute('data-state', 'error')
-  await expect(tile(page, 'chlorine').locator('.note')).toContainText('«error»')
+  await expect(tile(page, 'orp')).toHaveCount(0)
+  await expect(card(page, 'chart:orp')).toHaveCount(0)
+  await expect(availability('orp')).toHaveAttribute('data-availability', 'unavailable')
+  await expect(availability('chlorine')).toHaveAttribute('data-availability', 'unreadable')
+  await setRow('Chlorine concentration', '1.20 ppm')
+  await setRow('ORP', '7.00 mV')
+  await expect(tile(page, 'orp').locator('.value')).toHaveText('7.00 mV')
+  await expect(card(page, 'chart:orp')).toBeVisible()
+  await expect(tile(page, 'chlorine').locator('.value')).toHaveText('1.20 ppm')
+  await expect(card(page, 'chart:chlorine')).toBeVisible()
+  await expect(availability('chlorine')).toHaveAttribute('data-availability', 'available')
 })
 
 // the variant `history` records into a MariaDB database of its own and reads a controller no other
@@ -63,8 +72,7 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
   for (const reading of ['temperature', 'ph', 'orp']) {
     await expect(chart(page, reading).locator('path.series')).toHaveCount(1)
   }
-  // a value that is not available has no point: its chart says so
-  await expect(chart(page, 'chlorine').locator('.empty')).toHaveText('Für diesen Zeitraum gibt es keine Werte.')
+  await expect(card(page, 'chart:chlorine')).toHaveCount(0)
   // the note on the scaling of the redox potential stands on its card, above the drawing
   await expect(card(page, 'chart:orp').locator('.card-body > .note')).toContainText('Skalierung ist nicht bestätigt')
   // the table of a chart, in the menu of its card, names the recorded values
@@ -78,9 +86,7 @@ test('F3 without a database the charts show the values read since the page opene
   await overview(page, 'live')
   await expect(page.locator('.page-head .source')).toHaveAttribute('data-recorder', 'inactive')
   await expect(page.locator('fieldset.range')).toHaveCount(0)
-  // a value that is not available has no point: its chart says so; this variant keeps no history,
-  // so no earlier test leaves a point of it
-  await expect(chart(page, 'chlorine').locator('.empty')).toHaveText('Für diesen Zeitraum gibt es keine Werte.')
+  await expect(card(page, 'chart:chlorine')).toHaveCount(0)
   await setRow('Temperature', '30.5 &#176;C')
   await expect(tile(page, 'temperature').locator('.value')).toHaveText('30.5 °C')
   await expect(chart(page, 'temperature').locator('path.series')).toHaveCount(1)
