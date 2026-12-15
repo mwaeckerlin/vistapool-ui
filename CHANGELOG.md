@@ -1,3 +1,7 @@
+- 2026-12-15 **0.1.4**
+    - Align redox charts with the other charts in the overview.
+    - Use the 3D MRW pool logo in the header and browser tab.
+
 - 2026-12-15 **0.1.3**
     - Open the identity provider directly when a new session is needed, and return to the requested page.
     - Use Modbus or cloud measurements in the overview and history without a Wi-Fi module.

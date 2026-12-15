@@ -79,7 +79,6 @@
   "overview.source_aggregate": "Historique enregistré, moyennes sur 15 minutes.",
   "overview.source_live": "Sans base de données: les mesures depuis l’ouverture de cette page.",
   "overview.history_loading": "Chargement de l’historique …",
-  "chart.orp_note": "Valeur telle que sur la page d’état; l’échelle n’est pas confirmée (voir l’aide de la mesure).",
   "range.title": "Période",
   "range.day": "24 heures",
   "range.week": "7 jours",

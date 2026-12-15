@@ -70,11 +70,20 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
   }
   await expect(page.locator('.page-head .source')).toHaveText('Aufgezeichneter Verlauf, jede gespeicherte Messung.')
   for (const reading of ['temperature', 'ph', 'orp']) {
-    await expect(chart(page, reading).locator('path.series')).toHaveCount(1)
+    const figure = chart(page, reading)
+    const path = figure.locator('path.series')
+    await expect(figure).toBeVisible()
+    await expect(path).toHaveCount(1)
+    await expect(path).toHaveAttribute('d', /^M/)
   }
   await expect(card(page, 'chart:chlorine')).toHaveCount(0)
-  // the note on the scaling of the redox potential stands on its card, above the drawing
-  await expect(card(page, 'chart:orp').locator('.card-body > .note')).toContainText('Skalierung ist nicht bestätigt')
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  const tops = await chart(page, 'ph').or(chart(page, 'orp')).evaluateAll(figures => Object.fromEntries(figures.map(figure => {
+    const body = figure.closest('.card-body')!
+    const key = body.closest('[data-card]')!.getAttribute('data-card')!
+    return [key, figure.getBoundingClientRect().top - body.getBoundingClientRect().top] as const
+  })))
+  expect(tops['chart:orp'], 'pH and ORP charts start at the same offset within their cards').toBeCloseTo(tops['chart:ph'], 0)
   // the table of a chart, in the menu of its card, names the recorded values
   const table = await chartTable(page, 'chart:temperature')
   await expect(table.locator('td').filter({ hasText: '29.0' }).first()).toBeVisible()

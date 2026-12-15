@@ -79,7 +79,6 @@
   "overview.source_aggregate": "Andamento registrato, medie su 15 minuti.",
   "overview.source_live": "Senza banca dati: le misure dall’apertura di questa pagina.",
   "overview.history_loading": "Caricamento dell’andamento …",
-  "chart.orp_note": "Valore come sulla pagina di stato; la scala non è confermata (vedi l’aiuto della misura).",
   "range.title": "Periodo",
   "range.day": "24 ore",
   "range.week": "7 giorni",

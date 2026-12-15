@@ -248,8 +248,8 @@ checksum = "bbbad30e4b4c14a39e3cc8aed085a12a327257c316619c93581e017bc52be591"
 
 [[package]]
 name = "catalogue"
-version = "1.0.20"
-source = "git+https://github.com/mwaeckerlin/meiertobler-ui#26491bb4eef7ca33b79c93ac52f332698f026e94"
+version = "1.0.27"
+source = "git+https://github.com/mwaeckerlin/meiertobler-ui#073f0b00a009c3613115752c744932de861492e0"
 dependencies = [
  "serde",
  "serde_json",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde_json",
 ]
@@ -2018,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "readings"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -3166,8 +3166,8 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui-kit"
-version = "1.0.20"
-source = "git+https://github.com/mwaeckerlin/meiertobler-ui#26491bb4eef7ca33b79c93ac52f332698f026e94"
+version = "1.0.27"
+source = "git+https://github.com/mwaeckerlin/meiertobler-ui#073f0b00a009c3613115752c744932de861492e0"
 dependencies = [
  "catalogue",
  "js-sys",
@@ -3287,7 +3287,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vistapool-fake"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "axum",
  "serde",
@@ -3299,7 +3299,7 @@ dependencies = [
 
 [[package]]
 name = "vistapool-ui"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "axum",
  "base64 0.22.1",

@@ -145,15 +145,12 @@ fn line(kind: Kind, slot: usize, drawn: &Drawn) -> Line {
 }
 
 /// The chart of the readings `kinds`: one axis where they share a unit, a band per unit otherwise.
-/// A chart of the redox potential names above the drawing that its scaling is not confirmed; the
-/// note of a chart of ui-kit stands in its menu, where it is not seen at a glance.
 fn chart(card: String, title: String, kinds: &[Kind], drawn: &Drawn) -> AnyView {
     let range = drawn.range;
-    let note = kinds.contains(&Kind::Orp).then(|| view! { <p class="context note">{t("chart.orp_note")}</p> });
     if let [kind] = kinds {
         let lines = vec![line(*kind, 1, drawn)];
         let unit = axis_unit(*kind);
-        return view! { {note} <LineChart title=title unit=unit lines=lines chart=card range=range /> }.into_any();
+        return view! { <LineChart title=title unit=unit lines=lines chart=card range=range /> }.into_any();
     }
     let mut bands: Vec<Band> = Vec::new();
     for (i, kind) in kinds.iter().enumerate() {
@@ -164,7 +161,7 @@ fn chart(card: String, title: String, kinds: &[Kind], drawn: &Drawn) -> AnyView 
             None => bands.push(Band { key: kind.key().to_owned(), unit, lines: vec![drawn_line] }),
         }
     }
-    view! { {note} <MultiUnitChart title=title chart=card bands=bands range=range /> }.into_any()
+    view! { <MultiUnitChart title=title chart=card bands=bands range=range /> }.into_any()
 }
 
 /// The body of a card: the current values, or the chart of the selected readings over the chosen

@@ -79,7 +79,6 @@
   "overview.source_aggregate": "Aufgezeichneter Verlauf, Mittelwerte über 15 Minuten.",
   "overview.source_live": "Ohne Datenbank: die Messungen seit dem Öffnen dieser Seite.",
   "overview.history_loading": "Der Verlauf wird geladen …",
-  "chart.orp_note": "Wert wie auf der Statusseite; die Skalierung ist nicht bestätigt (Hilfe beim Messwert).",
   "range.title": "Zeitraum",
   "range.day": "24 Stunden",
   "range.week": "7 Tage",

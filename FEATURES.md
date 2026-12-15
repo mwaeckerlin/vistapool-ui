@@ -78,7 +78,7 @@ Below the cards of the values, a card per value shows its course over 24 hours, 
 
 - With a database the charts come from the recorded history: up to 2 days every stored reading, longer periods as averages over 15 minutes with minimum and maximum. The line in the head of the page names which.
 - Without a database the charts show the values read since the page opened, and there are no period buttons.
-- Each chart has a crosshair with the value at the pointer; «Werte als Tabelle» in the menu of its card shows its values as a table. A value without points shows «Für diesen Zeitraum gibt es keine Werte.» The card of a chart with the redox potential notes above the chart that its scaling is not confirmed.
+- Each chart has a crosshair with the value at the pointer. «Werte als Tabelle» in the card menu shows its values as a table. A value without points shows «Für diesen Zeitraum gibt es keine Werte.»
 - A chart of readings with different units draws a band per unit, one above the other, on a shared time axis.
 
 ### F4 Recording
@@ -156,7 +156,7 @@ The user arranges the cards of the overview as in meiertobler-ui: «Kachel hinzu
 
 ### F17 Header with the state of the controller
 
-Every page has the header of meiertobler-ui: the name «VistaPool», the pages «Übersicht», «Steuerung», «Änderungen», «Fehler» and «System», the state of the pool controller and the account menu.
+Every page has the header of meiertobler-ui with the VistaPool logo and name, the pages «Übersicht», «Steuerung», «Änderungen», «Fehler» and «System», the state of the pool controller and the account menu. The same logo appears in the browser tab.
 
 - The state reads «Poolsteuerung antwortet», «Poolsteuerung antwortet nicht» or «Zustand unbekannt» with its marker; a click opens the state of the last read with its time or its cause, and the links to «Fehler» and «System».
 - The state follows the reads on every page (F2). On a page other than the overview these reads leave the idle timeout of the session running, and a session that expired shows its reason with the next read (F9, A12).

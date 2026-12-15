@@ -79,7 +79,6 @@
   "overview.source_aggregate": "Recorded history, averages over 15 minutes.",
   "overview.source_live": "Without a database: the readings since this page opened.",
   "overview.history_loading": "Loading the history …",
-  "chart.orp_note": "Value as on the status page; the scaling is not confirmed (see the help of the reading).",
   "range.title": "Period",
   "range.day": "24 hours",
   "range.week": "7 days",
