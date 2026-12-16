@@ -14,10 +14,11 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use ui_kit::board::{Board, BoardHeading, Card, Row, SeriesOption};
-use ui_kit::charts::{Line, Scatter, ScatterSeries, pair};
+use ui_kit::charts::{ChartInteraction, Line, Scatter, ScatterSeries, pair, preserve_chart_focus};
 use ui_kit::icons::Icon;
+use ui_kit::labels::LabelInteraction;
 use ui_kit::multi_chart::{Band, MultiUnitChart};
-use ui_kit::period::{Span, history_interval, period_control, zurich};
+use ui_kit::period::{Span, history_interval, period_control, shift_preset_end, zurich};
 use ui_kit::reading::{ReadingHeadline, ReadingItem, ReadingRows, compatible_sum, reading_card};
 use ui_kit::view::{CardDisplay, Layout, Level, Size, layout, level};
 
@@ -305,6 +306,8 @@ fn options() -> Vec<SeriesOption> {
 #[component]
 pub fn Overview() -> impl IntoView {
     let history = RwSignal::new(None::<Result<Drawn, Failure>>);
+    let chart_interaction = ChartInteraction::new(|| {});
+    let label_interaction = LabelInteraction::watch();
     let selected_span = RwSignal::new(Span::Day);
     let past = RwSignal::new(None::<(i64, i64)>);
     let current_day = RwSignal::new(zurich::local_day(now_seconds() as i64));
@@ -346,7 +349,6 @@ pub fn Overview() -> impl IntoView {
             if request.try_get_value() == Some(id) {
                 let _ = pending.try_set_value(false);
                 if history.try_with_untracked(|h| h != &answer) == Some(true) {
-                    ui_kit::charts::preserve_chart_focus();
                     let _ = history.try_set(answer);
                 }
             }
@@ -356,7 +358,7 @@ pub fn Overview() -> impl IntoView {
     on_cleanup(ui_kit::charts::forget_pointers);
 
     // The recorder or the values read since this page opened feed both the chart and its extrema.
-    let data = Memo::new(move |_| -> Result<Drawn, Failure> {
+    let drawn = Memo::new(move |_| -> Result<Drawn, Failure> {
         let now = now_seconds();
         match status::recorder() {
             Some(Ok(info)) if info.active => match history.get() {
@@ -373,6 +375,16 @@ pub fn Overview() -> impl IntoView {
                 Ok(Drawn { points, range: (from, now), ..Default::default() })
             }
         }
+    });
+    let data = Memo::new_owning(move |previous| {
+        drawn.track();
+        let editing = label_interaction.defer_redraw();
+        let pressing = chart_interaction.defer_redraw();
+        if (editing || pressing) && let Some(previous) = previous {
+            return (previous, false);
+        }
+        preserve_chart_focus();
+        (drawn.get_untracked(), true)
     });
     let recording = move || matches!(status::recorder(), Some(Ok(info)) if info.active);
     let choose_custom = move |from: i64, to: i64| {
@@ -400,10 +412,7 @@ pub fn Overview() -> impl IntoView {
         };
         let now = now_seconds() as i64;
         let (end, live) = past.get_untracked().unwrap_or((now, now));
-        let last = zurich::local_day(end);
-        let next = if end + 1 == zurich::midnight(last + 1) {
-            zurich::midnight(last + 1 + direction * days) - 1
-        } else { end + direction * days * zurich::DAY };
+        let next = shift_preset_end(end, direction, days);
         past.set((next < live).then_some((next.max(0), live)));
     };
     let choose_end = move |day: i64| {
@@ -428,9 +437,17 @@ pub fn Overview() -> impl IntoView {
         Kind::ALL.into_iter().filter(|kind| measurements.get(kind.key()).and_then(readings::Reading::number).is_some()).collect::<Vec<_>>()
     });
     // Regenerate card definitions when the effective selection changes. Values update inside cards.
-    let all_cards = Signal::derive(move || {
+    let all_cards = Memo::new_owning(move |previous| {
         let _ = ui_kit::text::language();
-        available.with(|kinds| shown.with(|s| cards(s, kinds, data)))
+        available.track();
+        shown.track();
+        let editing = label_interaction.defer_redraw();
+        let pressing = chart_interaction.defer_redraw();
+        if (editing || pressing) && let Some(previous) = previous {
+            return (previous, false);
+        }
+        preserve_chart_focus();
+        (available.with(|kinds| shown.with(|s| cards(s, kinds, data))), true)
     });
     let rows = Signal::derive(|| ROWS.iter().map(|(id, title)| Row { id, title: t(title) }).collect::<Vec<_>>());
     let default_keys = Signal::derive(move || defaults(level()));
@@ -448,13 +465,14 @@ pub fn Overview() -> impl IntoView {
     })).into_any());
 
     view! {
-        <section class="overview">
+        <section class="overview" on:pointerdown=move |event| chart_interaction.pointer_down(event)
+            on:keydown=move |event| chart_interaction.key_down(event)>
             <BoardHeading title=Signal::derive(|| t("overview.title")) adding=adding period=period source=source />
             {move || failure.get().map(|f| view! { <ErrorBox failure=f /> })}
             <Show when=move || !answered.get() && failure.get().is_none()>
                 <p class="message info" role="status">{move || t("overview.loading")}</p>
             </Show>
-            <Board rows=rows cards=all_cards defaults=default_keys adding=adding series=series value_series=series />
+            <Board rows=rows cards=all_cards.into() defaults=default_keys adding=adding series=series value_series=series />
         </section>
     }
 }

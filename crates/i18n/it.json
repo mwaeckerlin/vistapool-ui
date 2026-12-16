@@ -1,6 +1,7 @@
 {
+  "app.start_failed": "Impossibile caricare VistaPool.",
   "app.title": "VistaPool",
-  "app.starting": "L’interfaccia si avvia …",
+  "app.starting": "Caricamento di VistaPool…",
   "nav.overview": "Panoramica",
   "nav.changes": "Modifiche",
   "nav.errors": "Errori",
@@ -178,6 +179,8 @@
   "help.operating.SESSION_MAX_AGE": "Una sessione termina in ogni caso dopo questo tempo. Non può essere più breve della durata di inattività.\n\nVuoto significa illimitato. Un valore come 12h vale a partire da 1m. Predefinito: illimitato.",
   "nav.control": "Comando",
   "control.title": "Comando",
+  "row.edit": "Modifica «{name}»",
+  "row.edit_tip": "Modifica",
   "control.state_read": "Letta l’ultima volta il {time}.",
   "control.state_failed": "{reason} Dal {since}.",
   "control.state_unread": "Il servizio non ha ancora letto questa fonte.",

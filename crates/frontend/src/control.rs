@@ -2,7 +2,7 @@
 //! and the editor of every point a source can write. A write asks for confirmation, is read back,
 //! and names what the controller reports.
 
-use crate::format::{date_time, failure_text, point_name, point_text, source_name};
+use crate::format::{date_time, failure_text, point_label_key, point_text, source_name, source_point_name};
 use crate::state::{ErrorBody, Failure, get, post, t, tf};
 use crate::widgets::ErrorBox;
 use leptos::prelude::*;
@@ -13,8 +13,8 @@ use readings::points::{FILTRATION_MODES, POINTS, Point, PointKind, Refusal, same
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use ui_kit::editors::{ChoiceField, NumberField, SwitchField};
-use ui_kit::popover::Popover;
+use ui_kit::actions::EditValueButton;
+use ui_kit::editors::{ChoiceField, NumberField, SwitchField, TimeField, ValueCell, WriteEditor};
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct SourceView {
@@ -123,7 +123,7 @@ fn i18n_number(text: &str) -> Option<f64> {
 
 /// The field, the button «Speichern» and the popover that confirms, writes and names the outcome.
 #[component]
-fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) -> impl IntoView {
+fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>, engaged: RwSignal<bool>) -> impl IntoView {
     let draft = RwSignal::new(draft_of(point, &current.get_untracked()));
     Effect::new(move |previous: Option<String>| {
         let value = draft_of(point, &current.get());
@@ -136,19 +136,8 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
     let refusal = RwSignal::new(None::<Refusal>);
     let busy = RwSignal::new(false);
     let outcome = RwSignal::new(None::<Result<WriteAnswer, Failure>>);
-    let save_button = NodeRef::<leptos::html::Button>::new();
-    let open = Signal::derive(move || refusal.get().is_some() || pending.get().is_some() || busy.get() || outcome.get().is_some());
-    let closable = Signal::derive(move || pending.get().is_none() && !busy.get());
-    let dismiss = Callback::new(move |_: ()| {
-        if pending.get_untracked().is_some() {
-            pending.set(None);
-        } else if !busy.get_untracked() {
-            refusal.set(None);
-            outcome.set(None);
-        }
-    });
-    let unchanged = move || same_value(point, &value_of(point, &draft.get()), &current.get());
-    let save = move |_| {
+    let unchanged = Signal::derive(move || same_value(point, &value_of(point, &draft.get()), &current.get()));
+    let save = Callback::new(move |_: ()| {
         outcome.set(None);
         match validate(point, &value_of(point, &draft.get_untracked())) {
             Ok(valid) => {
@@ -160,10 +149,10 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
                 refusal.set(Some(r));
             }
         }
-    };
+    });
     // a stored value keeps the closure `Copy`, as the popover draws its buttons anew
     let target = StoredValue::new(source.clone());
-    let confirm = move |_| {
+    let confirm = Callback::new(move |_: ()| {
         let Some(value) = pending.get_untracked() else { return };
         let submitted = draft.get_untracked();
         pending.set(None);
@@ -182,9 +171,9 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
             let _ = outcome.try_set(Some(result));
             let _ = busy.try_set(false);
         });
-    };
+    });
     let field_id = format!("edit-{source}-{}", point.key);
-    let label = Signal::derive(move || point_name(point.key));
+    let label = Signal::derive(move || source_point_name(&target.get_value(), point.key));
     // a change of the field ends the refusal of the earlier value
     let edited = Callback::new(move |_: ()| refusal.set(None));
     let control = match point.kind {
@@ -210,11 +199,7 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
                 .collect();
             view! { <ChoiceField id=field_id.clone() label=label draft=draft options=modes on_edit=edited /> }.into_any()
         }
-        // ui-kit has no field for a time of day: the browser's own field, in the style of the kit
-        PointKind::Time => view! {
-            <input id=field_id.clone() class="time" type="time" aria-label=move || label.get() prop:value=move || draft.get() on:input=move |ev| { refusal.set(None); draft.set(event_target_value(&ev)) } />
-        }
-        .into_any(),
+        PointKind::Time => view! { <TimeField id=field_id.clone() label=label draft=draft on_edit=edited /> }.into_any(),
         PointKind::Number { unit, .. } => view! { <NumberField id=field_id.clone() label=label draft=draft unit=unit.unwrap_or_default().to_owned() on_edit=edited /> }.into_any(),
     };
     let outcome_view = move |result: Result<WriteAnswer, Failure>| match result {
@@ -231,28 +216,36 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
         }
         Err(failure) => view! { <ErrorBox failure=failure /> }.into_any(),
     };
+    let question = Signal::derive(move || pending.get().map(|value| {
+        tf("edit.confirm_question", &[
+            ("name", label.get()),
+            ("from", point_text(point, &current.get())),
+            ("to", point_text(point, &value)),
+        ])
+    }));
+    let feedback_visible = Signal::derive(move || refusal.with(Option::is_some) || outcome.with(Option::is_some));
+    let explicit_dismiss = Signal::derive(move || refusal.with(Option::is_some) || outcome.with(|result| match result {
+        Some(Err(_)) => true,
+        Some(Ok(answer)) => answer.outcome != "confirmed" || answer.reading.is_none() || answer.change_log_failed,
+        None => false,
+    }));
+    let dismiss_feedback = Callback::new(move |_: ()| {
+        refusal.set(None);
+        outcome.set(None);
+    });
     view! {
-        <div class="editor">
-            {control}
-            <button type="button" class="save" node_ref=save_button on:click=save disabled=move || busy.get() || unchanged()>{move || t("edit.save")}</button>
-            <Popover anchor=save_button open=open on_dismiss=dismiss label=label closable=closable>
+        <WriteEditor
+            field_id=field_id label=label question=question busy=busy.into() unchanged=unchanged
+            feedback_visible=feedback_visible explicit_dismiss=explicit_dismiss engaged=Some(engaged)
+            on_save=save on_confirm=confirm on_cancel=Callback::new(move |_: ()| pending.set(None))
+            on_dismiss_feedback=dismiss_feedback
+            feedback=ViewFn::from(move || view! {
                 {move || refusal.get().map(|r| view! { <p class="message error" role="alert">{refusal_text(&r)}</p> })}
-                {move || {
-                    pending.get().map(|value| {
-                        let question = tf("edit.confirm_question", &[("name", point_name(point.key)), ("from", point_text(point, &current.get())), ("to", point_text(point, &value))]);
-                        view! {
-                            <div class="confirm" role="alertdialog" aria-label=question.clone()>
-                                <p>{question.clone()}</p>
-                                <button type="button" class="primary" data-popover-focus="true" on:click=confirm>{t("edit.confirm")}</button>
-                                <button type="button" on:click=move |_| pending.set(None)>{t("edit.cancel")}</button>
-                            </div>
-                        }
-                    })
-                }}
-                {move || busy.get().then(|| view! { <p class="message info" role="status">{t("edit.writing")}</p> })}
                 {move || outcome.get().map(outcome_view)}
-            </Popover>
-        </div>
+            })
+        >
+            {control}
+        </WriteEditor>
     }
 }
 
@@ -268,8 +261,19 @@ fn SourceTable(id: String, source: Memo<Option<SourceView>>) -> impl IntoView {
         }).collect::<Vec<_>>()
     });
     let row = move |(point, editable): (&'static Point, bool)| {
+            let id = id.clone();
+            let label_key = point_label_key(&id, point.key);
+            let label_source = StoredValue::new(id.clone());
+            let label = Signal::derive(move || source_point_name(&label_source.get_value(), point.key));
             let value = Memo::new(move |_| source.with(|snapshot| snapshot.as_ref()?.values.as_ref()?.get(point.key).cloned()).unwrap_or(Value::Null));
             let current = RwSignal::new(value.get_untracked());
+            let editing = RwSignal::new(false);
+            let engaged = RwSignal::new(false);
+            let edit = Callback::new(move |_: ()| {
+                if !(editing.get_untracked() && engaged.get_untracked()) {
+                    editing.update(|open| *open = !*open);
+                }
+            });
             Effect::new(move |_| {
                 let next = value.get();
                 if current.get_untracked() != next {
@@ -278,25 +282,34 @@ fn SourceTable(id: String, source: Memo<Option<SourceView>>) -> impl IntoView {
             });
             view! {
                 <tr data-point=point.key>
-                    <th scope="row">{move || point_name(point.key)}</th>
-                    <td class="value">{move || point_text(point, &current.get())}</td>
-                    <td class="edit">{editable.then(|| view! { <PointEditor source=id.clone() point=point current=current /> })}</td>
+                    <th scope="row"><ui_kit::board::EditableLabel value=label label_key=label_key /></th>
+                    <ValueCell
+                        value=ViewFn::from(move || view! { <span class="text">{move || point_text(point, &current.get())}</span> })
+                        actions=ViewFn::from(move || editable.then(|| view! {
+                            <span class="row-actions">
+                                <EditValueButton name=label
+                                    expanded=editing.into() on_click=edit />
+                            </span>
+                        }))
+                        editor=ViewFn::from(move || {
+                            let id = id.clone();
+                            view! {
+                                <Show when=move || editing.get()>
+                                    <PointEditor source=id.clone() point=point current=current engaged=engaged />
+                                </Show>
+                            }
+                        })
+                    />
                 </tr>
             }
     };
     view! {
         <div class="scroll" hidden=move || rows().is_empty()>
             <table class="points">
-                <colgroup>
-                    <col class="col-point" />
-                    <col class="col-value" />
-                    <col class="col-edit" />
-                </colgroup>
                 <thead>
                     <tr>
                         <th scope="col">{move || t("control.point")}</th>
                         <th scope="col">{move || t("control.value")}</th>
-                        <th scope="col">{move || t("control.change")}</th>
                     </tr>
                 </thead>
                 <tbody><For each=rows key=|(point, editable)| (point.key, *editable) children=row /></tbody>

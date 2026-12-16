@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.14**
+    - Use SmartGuard’s startup screen, device panels, editors and chart interactions.
+
 - 2026-12-16 **0.1.13**
     - Check the shared error and source views in both browsers and include Keycloak startup diagnostics.
 

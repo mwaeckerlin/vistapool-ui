@@ -7,7 +7,8 @@ use leptos::task::spawn_local;
 use readings::{Kind, Reading};
 use serde::Deserialize;
 use serde_json::Value;
-use ui_kit::board::{CardTitle, CardTitleLevel};
+use ui_kit::board::{CardTitle, CardTitleLevel, EditableLabel};
+use ui_kit::pages::{RecorderDetails, SystemDocument, SystemFacts, SystemFrame, SystemRecorder};
 
 /// The reason a login page names: its own text, or the message of the failure behind it.
 fn reason_text(code: &str) -> String {
@@ -73,8 +74,7 @@ fn Device() -> impl IntoView {
         let _ = answer.try_set(Some(result));
     });
     view! {
-        <section class="document" data-document="device">
-            <CardTitle level=CardTitleLevel::Section>{move || t("system.device")}</CardTitle>
+        <SystemDocument title=Signal::derive(|| t("system.device")) document="device">
             {move || match answer.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
@@ -92,7 +92,7 @@ fn Device() -> impl IntoView {
                 }
                 .into_any(),
             }}
-        </section>
+        </SystemDocument>
     }
 }
 
@@ -116,10 +116,8 @@ fn RecorderPanel() -> impl IntoView {
     let info = ui_kit::live::watch(|| { let _ = crate::status::round(); }, |initial| {
         get::<RecorderInfo>(if initial { "/api/recorder" } else { "/api/recorder?renew=false" })
     });
-    let when = |at: Option<f64>| at.map(crate::format::date_time).unwrap_or_else(|| t("system.recorder_never"));
     view! {
-        <section class="document recorder">
-            <CardTitle level=CardTitleLevel::Section>{move || t("system.recorder")}</CardTitle>
+        <SystemRecorder>
             {move || match info.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
@@ -130,21 +128,16 @@ fn RecorderPanel() -> impl IntoView {
                         None => ("success", t("system.recorder_ok")),
                     };
                     view! {
-                        <dl data-recorder="active">
-                            <dt>{t("system.recorder_state")}</dt>
-                            <dd data-state=state>{shown}</dd>
-                            <dt>{t("system.recorder_interval")}</dt>
-                            <dd>{tf("system.recorder_seconds", &[("seconds", crate::format::number(info.interval_seconds, 0))])}</dd>
-                            <dt>{t("system.recorder_last_write")}</dt>
-                            <dd data-field="last_write">{when(info.status.last_write)}</dd>
-                            <dt>{t("system.recorder_last_maintenance")}</dt>
-                            <dd>{when(info.status.last_maintenance)}</dd>
-                        </dl>
+                        <RecorderDetails state=state summary=shown interval_seconds=info.interval_seconds
+                            times=vec![
+                                ("system.recorder_last_write", "last_write", info.status.last_write),
+                                ("system.recorder_last_maintenance", "last_maintenance", info.status.last_maintenance),
+                            ] />
                     }
                     .into_any()
                 }
             }}
-        </section>
+        </SystemRecorder>
     }
 }
 
@@ -196,13 +189,14 @@ fn Sources() -> impl IntoView {
     let ids = move || sources.with(|sources| sources.iter().map(|source| (source.id.clone(), source.enabled)).collect::<Vec<_>>());
     let panel = move |(id, enabled): (String, bool)| {
         let name = id.clone();
+        let label_source = StoredValue::new(id.clone());
         let source = crate::control::source_snapshot(id.clone(), sources);
         let state = Memo::new(move |_| source.with(|source| source.as_ref().map(crate::control::source_state)));
         let body = if enabled {
             view! {
                 <dl>
                     <dt>{t("system.source_state")}</dt>
-                    <dd data-state=move || state.with(|state| state.as_ref().map(|(kind, _)| *kind)) data-field="state">
+                    <dd class="dot" data-state=move || state.with(|state| state.as_ref().map(|(kind, _)| *kind)) data-field="state">
                         {move || state.with(|state| state.as_ref().map(|(_, text)| text.clone()))}
                     </dd>
                     <dt>{t("system.source_reachable")}</dt>
@@ -217,11 +211,15 @@ fn Sources() -> impl IntoView {
                 <details class="source-measurements">
                     <summary>{t("overview.values")}</summary>
                     <dl>
-                        {readings::points::POINTS.iter().filter(|point| !point.writable).map(|point| view! {
-                            <dt>{crate::format::point_name(point.key)}</dt>
-                            <dd data-source-measurement=point.key>{move || t(match source.with(|source| source.as_ref().and_then(|s| s.values.as_ref()).map(|values| values.get(point.key).is_some_and(Value::is_number))) {
-                                Some(true) => "value.available", Some(false) => "value.not_available_short", None => "value.unknown",
-                            })}</dd>
+                        {readings::points::POINTS.iter().filter(|point| !point.writable).map(|point| {
+                            let label_key = crate::format::point_label_key(&label_source.get_value(), point.key);
+                            let name = Signal::derive(move || crate::format::source_point_name(&label_source.get_value(), point.key));
+                            view! {
+                                <dt><EditableLabel value=name label_key=label_key /></dt>
+                                <dd data-source-measurement=point.key>{move || t(match source.with(|source| source.as_ref().and_then(|s| s.values.as_ref()).map(|values| values.get(point.key).is_some_and(Value::is_number))) {
+                                    Some(true) => "value.available", Some(false) => "value.not_available_short", None => "value.unknown",
+                                })}</dd>
+                            }
                         }).collect_view()}
                     </dl>
                 </details>
@@ -231,10 +229,7 @@ fn Sources() -> impl IntoView {
             view! { <p class="muted" data-field="state">{t("system.source_off")}</p> }.into_any()
         };
         view! {
-            <section class="document" data-source=id>
-                <CardTitle level=CardTitleLevel::Subsection>{move || crate::format::source_name(&name)}</CardTitle>
-                {body}
-            </section>
+            <SystemDocument title=Signal::derive(move || crate::format::source_name(&name)) source=id>{body}</SystemDocument>
         }
     };
     view! {
@@ -245,48 +240,47 @@ fn Sources() -> impl IntoView {
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
                 Some(Ok(_)) => ().into_any(),
             }}
-            <div class="grid"><For each=ids key=|source| source.clone() children=panel /></div>
+            <SystemFacts><For each=ids key=|source| source.clone() children=panel /></SystemFacts>
         </section>
     }
 }
 
 #[component]
 fn Measurements() -> impl IntoView {
+    let measurements = Memo::new(move |_| crate::status::measurements());
     view! {
-        <section class="document" data-document="measurements">
-            <CardTitle level=CardTitleLevel::Section>{move || t("overview.values")}</CardTitle>
+        <SystemDocument title=Signal::derive(|| t("overview.values")) document="measurements">
             <dl>
-                {move || {
-                    let measurements = crate::status::measurements();
-                    Kind::ALL.into_iter().map(|kind| {
-                        let (state, label) = match measurements.as_ref().map(|values| values.get(kind.key())) {
+                {Kind::ALL.into_iter().map(|kind| {
+                    let state = Memo::new(move |_| measurements.with(|measurements| {
+                        match measurements.as_ref().map(|values| values.get(kind.key())) {
                             Some(Some(Reading::Value { .. })) => ("available", "value.available"),
                             Some(Some(Reading::Unreadable { .. })) => ("unreadable", "value.unreadable_short"),
                             Some(_) => ("unavailable", "value.not_available_short"),
                             None => ("unknown", "value.unknown"),
-                        };
-                        view! {
-                            <dt>{crate::format::reading_name(kind)}</dt>
-                            <dd data-measurement=kind.key() data-availability=state>{t(label)}</dd>
                         }
-                    }).collect_view()
-                }}
+                    }));
+                    let name = Signal::derive(move || crate::format::reading_name(kind));
+                    view! {
+                        <dt><EditableLabel value=name label_key=kind.key().to_owned() /></dt>
+                        <dd data-measurement=kind.key() data-availability=move || state.get().0>{move || t(state.get().1)}</dd>
+                    }
+                }).collect_view()}
             </dl>
-        </section>
+        </SystemDocument>
     }
 }
 
 #[component]
 pub fn SystemPage() -> impl IntoView {
     view! {
-        <section class="system">
-            <h1>{move || t("system.title")}</h1>
-            <div class="grid">
+        <SystemFrame>
+            <SystemFacts>
                 <Device />
                 <RecorderPanel />
                 <Measurements />
-            </div>
+            </SystemFacts>
             <Sources />
-        </section>
+        </SystemFrame>
     }
 }

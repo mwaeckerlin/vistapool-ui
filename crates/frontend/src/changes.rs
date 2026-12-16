@@ -1,6 +1,6 @@
 //! The change log: every change of an operating setting, newest first, with its user.
 
-use crate::format::{date_time, point_name, point_text, source_name};
+use crate::format::{date_time, point_text, source_name, source_point_name};
 use crate::state::{Change, ChangesAnswer, Failure, get, t, tf};
 use crate::widgets::ErrorBox;
 use leptos::prelude::*;
@@ -39,7 +39,7 @@ pub fn change_text(change: &Change) -> String {
 /// The name of a changed setting: the label of an operating setting, or the point and its source.
 pub fn setting_label(setting: &str) -> String {
     match written_point(setting) {
-        Some((source, point)) => format!("{} · {}", point_name(point.key), source_name(source)),
+        Some((source, point)) => format!("{} · {}", source_point_name(source, point.key), source_name(source)),
         None => t(&format!("operating.{setting}")),
     }
 }
@@ -106,11 +106,8 @@ pub fn ChangesPage() -> impl IntoView {
                 .map(|c| {
                     view! {
                         <tr data-setting=c.setting.clone()>
-                            // a row stacked on a phone names its cells with `data-label` (style.css)
-                            <td class="time" data-label=t("changes.time")>{date_time(c.at)}</td>
-                            <th scope="row">{setting_label(&c.setting)}<span class="id">{c.setting.clone()}</span></th>
-                            <td class="change">{change_text(c)}</td>
-                            <td class="user" data-label=t("changes.user") data-signed-in=c.username.is_some().to_string()>{change_user(c)}</td>
+                            <ui_kit::pages::ChangeCells name=setting_label(&c.setting).into_any() id=c.setting.clone()
+                                change=change_text(c) time=date_time(c.at) user=change_user(c) />
                         </tr>
                     }
                 })

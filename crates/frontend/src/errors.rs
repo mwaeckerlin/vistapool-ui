@@ -55,9 +55,8 @@ pub fn ErrorsPage() -> impl IntoView {
                             let since = p.since.map(date_time).unwrap_or_default();
                             view! {
                                 <tr data-subject=p.subject.clone() data-code=p.code.clone()>
-                                    <th scope="row">{subject_text(&p.subject)}</th>
-                                    <td>{problem_text(&p)}</td>
-                                    <td class="time" data-label=t("errors.since")>{since}</td>
+                                    <ui_kit::pages::ProblemCells name=subject_text(&p.subject).into_any()
+                                        message=problem_text(&p) time=since time_label="errors.since" />
                                 </tr>
                             }
                         })

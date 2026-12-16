@@ -153,13 +153,16 @@ The user arranges the cards of the overview as in meiertobler-ui: «Kachel hinzu
 
 - The cards stand in two rows: the current values, then the courses. An own chart of readings with different units draws a band per unit (F3).
 - The level decides which cards a new arrangement shows (F18); the arrangement stays in the browser for this interface and this user (A11), and «Standard wiederherstellen» in the add dialog returns to the cards of the level.
+- Click a measurement label in a card, chart legend or table to rename it in every view. Clear the field to restore the default.
 - Edge cases: a removed card is offered again in the add dialog under «Messwerte und Vorlagen»; an own chart without a selected reading cannot be added.
 
 ### F17 Header with the state of the controller
 
-Every page has the same header component as meiertobler-ui. «Übersicht» and «Steuerung» are in the main navigation. The header uses the transparent MRW pool icon, which also appears in the browser tab.
+VistaPool and SmartGuard use the same startup screen, header and profile menu. The startup screen appears from the first document through the session check. A failed launch offers «Erneut versuchen» and keeps the current address. The transparent MRW pool icon appears on the startup screen, in the header and in the browser tab.
 
-- The state reads «Poolsteuerung antwortet», «Poolsteuerung antwortet nicht» or «Zustand unbekannt» with its marker; a click opens the state of the last read with its time or its cause, and the links to «Fehler» and «System».
+- «Übersicht» is in the main navigation. «Steuerung» appears when Modbus or VistaPool Cloud is configured.
+- The first response from the service determines which pages appear when the header first opens.
+- The state reads «Keine Störung», «Poolsteuerung antwortet nicht» or «Zustand unbekannt» with its marker. A click opens the last read with its time or its cause and the links to «Fehler» and «System».
 - The state follows the reads on every page (F2). On a page other than the overview these reads leave the idle timeout of the session running, and a session that expired shows its reason with the next read (F9, A12).
 - The account menu holds the language (F10), the level (F18) and «Einstellungen». It also holds «Änderungen», «Fehler» and «System» from «Standard» onwards. «Abmelden» is available with OpenID Connect (A13).
 - In a narrow window the pages move into the menu «Menü».

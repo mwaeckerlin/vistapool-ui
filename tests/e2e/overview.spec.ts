@@ -112,6 +112,79 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
   await expect(range.locator('.period-date time')).toHaveAttribute('datetime', '2020-01-02')
 })
 
+test('F3 the same measurement name is editable in the legend and in System and can be reset', async ({ page }) => {
+  await overview(page, 'history')
+  const legend = chart(page, 'temperature').locator('.chart-ends [data-edit-label="temperature"]')
+  await expect(legend).toHaveText('Wassertemperatur')
+  await legend.click()
+  const editor = page.locator('input[data-label-input="temperature"]')
+  await expect(editor).toHaveValue('Wassertemperatur')
+  await editor.fill('Beckentemperatur')
+  await editor.press('Enter')
+  await expect(legend).toHaveText('Beckentemperatur')
+  await expect(legend).toBeFocused()
+
+  await page.goto(`${base('history')}/system`)
+  const system = page.locator('[data-document="measurements"] [data-edit-label="temperature"]')
+  await expect(system).toHaveText('Beckentemperatur')
+  await system.click()
+  await expect(editor).toHaveValue('Beckentemperatur')
+  await editor.fill('')
+  await editor.press('Enter')
+  await expect(system).toHaveText('Wassertemperatur')
+  await overview(page, 'history')
+  await expect(legend).toHaveText('Wassertemperatur')
+})
+
+test('F3 a live redraw waits for table and download controls to finish their native press', async ({ page }) => {
+  await reset('fakeHistory')
+  await overview(page, 'history')
+  const slot = card(page, 'chart:temperature')
+  const figure = chart(page, 'temperature')
+  await expect(figure.locator('svg').first()).toBeVisible()
+  await slot.locator('button.chart-menu-button').click()
+  const tableButton = slot.locator('[data-chart-table]')
+  const table = slot.locator('[data-chart-table-content]')
+  const updateHistory = async (value: number) => {
+    const after = Math.floor(Date.now() / 1000)
+    const incoming = page.waitForResponse(async response => {
+      if (new URL(response.url()).pathname !== '/api/history' || !response.ok()) return false
+      const history = await response.json()
+      return history.series.temperature?.some((point: { t: number, v: number }) => point.t >= after && point.v === value) ?? false
+    })
+    await setRow('Temperature', `${value} &#176;C`, 'fakeHistory')
+    await incoming
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  }
+
+  await tableButton.hover()
+  const original = await figure.elementHandle()
+  await page.mouse.down()
+  try {
+    await updateHistory(32.4)
+    expect(await original?.evaluate(element => element.isConnected)).toBe(true)
+  } finally {
+    await page.mouse.up()
+    await original?.dispose()
+  }
+  await expect(table.getByRole('cell', { name: '32.4', exact: true }).first()).toBeVisible()
+
+  const button = table.locator('[data-chart-download]')
+  await button.focus()
+  const download = page.waitForEvent('download')
+  await page.keyboard.down('Space')
+  try {
+    await updateHistory(33.6)
+    await expect(button).toBeFocused()
+    await expect(table.getByRole('cell', { name: '33.6', exact: true })).toHaveCount(0)
+  } finally {
+    await page.keyboard.up('Space')
+  }
+  expect((await download).suggestedFilename()).toBe('chart.csv')
+  await expect(button).toBeFocused()
+  await expect(table.getByRole('cell', { name: '33.6', exact: true }).first()).toBeVisible()
+})
+
 test('F3 without a database the charts show the values read since the page opened', async ({ page }) => {
   // the page draws the reads from its opening on; the first one it gets is a read of the reset page
   await freshRead(page, 'live', resetAt)

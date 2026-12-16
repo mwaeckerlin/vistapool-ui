@@ -9,6 +9,10 @@ pub use ui_kit::format::{age_text, date_time, now_seconds, number};
 
 /// The name of a value in the language of the user.
 pub fn reading_name(kind: Kind) -> String {
+    ui_kit::labels::label(kind.key(), reading_default(kind))
+}
+
+fn reading_default(kind: Kind) -> String {
     t(&format!("reading.{}", kind.key()))
 }
 
@@ -65,7 +69,7 @@ pub fn failure_text(failure: &Failure) -> String {
         // an operating setting is named by its label in the settings dialog
         ("setting", if setting.is_empty() { setting } else { t(&format!("operating.{setting}")) }),
         ("source", { let source = param("source"); if source.is_empty() { source } else { source_name(&source) } }),
-        ("point", { let point = param("point"); if point.is_empty() { point } else { point_name(&point) } }),
+        ("point", { let point = param("point"); if point.is_empty() { point } else { source_point_name(&param("source"), &point) } }),
     ];
     // a refused value names its reason, with the bound it misses
     if code == "validation" {
@@ -76,8 +80,26 @@ pub fn failure_text(failure: &Failure) -> String {
 }
 
 /// The name of a point of the optional sources.
-pub fn point_name(key: &str) -> String {
+fn point_default(key: &str) -> String {
     t(&format!("point.{key}"))
+}
+
+/// Measurements share their chart key. A control setting belongs to the source it changes.
+pub fn point_label_key(source: &str, key: &str) -> String {
+    if let Some(kind) = Kind::parse(key) { return kind.key().into(); }
+    format!("point/{source}/{key}")
+}
+
+pub fn source_point_name(source: &str, key: &str) -> String {
+    if let Some(kind) = Kind::parse(key) { return reading_name(kind); }
+    ui_kit::labels::label(&point_label_key(source, key), point_default(key))
+}
+
+pub fn label_default(key: &str) -> Option<String> {
+    if let Some(kind) = Kind::parse(key) { return Some(reading_default(kind)); }
+    let (source, point) = key.strip_prefix("point/")?.split_once('/')?;
+    if !matches!(source, "modbus" | "cloud") { return None; }
+    readings::points::point(point).map(|point| point_default(point.key))
 }
 
 /// The name of a source: `local_page`, `modbus`, `cloud`.

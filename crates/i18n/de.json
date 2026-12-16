@@ -1,6 +1,7 @@
 {
+  "app.start_failed": "VistaPool konnte nicht geladen werden.",
   "app.title": "VistaPool",
-  "app.starting": "Die Oberfläche startet …",
+  "app.starting": "VistaPool wird geladen …",
   "nav.overview": "Übersicht",
   "nav.changes": "Änderungen",
   "nav.errors": "Fehler",
@@ -178,6 +179,8 @@
   "help.operating.SESSION_MAX_AGE": "Nach dieser Zeit endet eine Sitzung in jedem Fall. Sie darf nicht kürzer sein als die Inaktivitätsdauer.\n\nLeer bedeutet unbefristet. Ein Wert wie 12h gilt ab 1m. Vorgabe: unbefristet.",
   "nav.control": "Steuerung",
   "control.title": "Steuerung",
+  "row.edit": "«{name}» bearbeiten",
+  "row.edit_tip": "Bearbeiten",
   "control.state_read": "Zuletzt gelesen am {time}.",
   "control.state_failed": "{reason} Seit {since}.",
   "control.state_unread": "Der Dienst hat diese Quelle noch nicht gelesen.",

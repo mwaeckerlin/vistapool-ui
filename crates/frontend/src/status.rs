@@ -11,7 +11,7 @@ use serde::Deserialize;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use ui_kit::header::{NavLink, Status, StatusGroup, StatusRow};
+use ui_kit::header::{NavLink, Status, StatusGroup, StatusRow, device_error_link};
 use ui_kit::icons::Icon;
 use ui_kit::live::Connection;
 
@@ -50,6 +50,10 @@ thread_local! {
 /// The last answer of `/api/current`; none before the first.
 pub fn current() -> Option<Result<CurrentAnswer, Failure>> {
     CURRENT.with(|c| c.get())
+}
+
+pub fn ready() -> bool {
+    CURRENT.with(|current| current.with(Option::is_some))
 }
 
 /// Measurements returned by the last successful round, including during a connection failure.
@@ -219,7 +223,7 @@ pub fn device_line(answer: &CurrentAnswer) -> (&'static str, String) {
 /// read, and the ways to the errors and the system page.
 pub fn status() -> Status {
     let links = vec![
-        NavLink { label: t("nav.errors"), href: url("errors"), icon: Icon::Errors },
+        device_error_link(url),
         NavLink { label: t("nav.system"), href: url("system"), icon: Icon::System },
     ];
     let (state, text, row) = match current() {

@@ -23,7 +23,7 @@ use leptos_router::hooks::use_location;
 use leptos_router::path;
 use serde::Deserialize;
 use serde_json::json;
-use ui_kit::header::{Header, NavEntry, NavLink, current_route, device_account_links};
+use ui_kit::header::{Header, NavEntry, NavLink, device_account_links, navigation_route};
 use ui_kit::icons::Icon;
 
 #[derive(Deserialize)]
@@ -59,8 +59,8 @@ fn Navigation() -> impl IntoView {
             }
         });
     };
-    let pathname = use_location().pathname;
-    let is_current = Callback::new(move |href: String| current_route(&base(), &pathname.get(), &href));
+    let location = use_location();
+    let is_current = navigation_route(base(), location.pathname.into(), location.hash.into());
     let nav = Signal::derive(move || {
         let page = |key, path, icon| NavEntry::Link(NavLink { label: t(key), href: url(path), icon });
         let mut entries = vec![page("nav.overview", "", Icon::Overview)];
@@ -89,7 +89,9 @@ fn Navigation() -> impl IntoView {
 }
 
 /// Reads the session; without OpenID Connect the service opens one for this browser.
-pub fn open_session(checked: Option<RwSignal<bool>>) {
+pub fn open_session(
+    startup: Option<(RwSignal<bool>, RwSignal<Option<Failure>>)>,
+) {
     spawn_local(async move {
         if state::auth_mode().is_none() {
             match get::<AuthAnswer>("/api/auth").await {
@@ -97,8 +99,12 @@ pub fn open_session(checked: Option<RwSignal<bool>>) {
                     set_auth_mode(auth.mode);
                 }
                 Err(failure) => {
-                    set_login_reason(Some(failure.code()));
-                    if let Some(checked) = checked { checked.set(true); }
+                    if let Some((checked, error)) = startup {
+                        error.set(Some(failure));
+                        checked.set(true);
+                    } else {
+                        set_login_reason(Some(failure.code()));
+                    }
                     return;
                 }
             }
@@ -122,9 +128,15 @@ pub fn open_session(checked: Option<RwSignal<bool>>) {
                     return;
                 }
             }
-            Err(failure) => set_login_reason(Some(failure.code())),
+            Err(failure) => {
+                if let Some((_, error)) = startup {
+                    error.set(Some(failure));
+                } else {
+                    set_login_reason(Some(failure.code()));
+                }
+            }
         }
-        if let Some(checked) = checked {
+        if let Some((checked, _)) = startup {
             checked.set(true);
         }
     });
@@ -132,8 +144,10 @@ pub fn open_session(checked: Option<RwSignal<bool>>) {
 
 #[component]
 fn App() -> impl IntoView {
+    ui_kit::labels::install(format::label_default);
     let checked = RwSignal::new(false);
-    open_session(Some(checked));
+    let startup_failure = RwSignal::new(None::<Failure>);
+    open_session(Some((checked, startup_failure)));
     // with each session: the view of the user and the reads of the state of the pool controller;
     // the reads of an earlier session stop on their own (`state::is_current`)
     Effect::new(move |was: Option<u64>| {
@@ -148,12 +162,17 @@ fn App() -> impl IntoView {
         now
     });
     let view_ready = Memo::new(move |_| ui_kit::view::stored().is_some());
+    let opening = Memo::new(move |_| !checked.get() || startup_failure.get().is_some()
+        || (session().is_some() && (!view_ready.get() || !status::ready())));
+    ui_kit::startup::show(opening.into(), Signal::derive(move || {
+        startup_failure.get().as_ref().map(format::failure_text)
+    }));
     let router_base = base().trim_end_matches('/').to_owned();
     view! {
         <Router base=router_base>
             {move || {
-                if !checked.get() || (session().is_some() && !view_ready.get()) {
-                    return view! { <p class="message info" role="status">{t("app.starting")}</p> }.into_any();
+                if opening.get() {
+                    return ().into_any();
                 }
                 if session().is_none() {
                     if state::oidc() || state::auth_mode().is_none() {

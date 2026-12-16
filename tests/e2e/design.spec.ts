@@ -34,6 +34,7 @@ test('F17 the header names the pages, the state of the pool controller and the a
   for (const [width, layout] of [[1280, 'wide'], [500, 'compact']] as const) {
     await page.setViewportSize({ width, height: 900 })
     await expect(header).toHaveAttribute('data-layout', layout)
+    await expect(header.locator('.account-button')).toHaveAccessibleName(/ohne Anmeldung/)
     await openMenu(page)
     await expect(nav.getByRole('link')).toHaveCount(2)
     for (const name of ['Übersicht', 'Steuerung']) {
@@ -54,6 +55,8 @@ test('F17 the header names the pages, the state of the pool controller and the a
   const panel = page.locator('.status-panel')
   await expect(panel.locator('h2')).toHaveText('Poolsteuerung')
   await expect(panel.locator('.dot[data-state="ok"]')).toContainText('Zuletzt gelesen am')
+  await expect(panel.getByRole('link', { name: 'Fehler', exact: true }).locator('svg.icon')).toBeVisible()
+  await expect(panel.getByRole('link', { name: 'Einstellungen', exact: true })).toHaveCount(0)
   await panel.getByRole('link', { name: 'System' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'System' })).toBeVisible()
   await expect(status).toHaveAttribute('data-state', 'ok')
@@ -61,9 +64,37 @@ test('F17 the header names the pages, the state of the pool controller and the a
   const account = await openAccount(page)
   await expect(account.locator('.account-name')).toContainText('ohne Anmeldung')
   for (const name of ['Änderungen', 'Fehler', 'System', 'Einstellungen']) {
-    await expect(account.getByRole('link', { name, exact: true })).toBeVisible()
+    const entry = account.getByRole('link', { name, exact: true })
+    await expect(entry).toBeVisible()
+    await expect(entry.locator('svg.icon')).toBeVisible()
   }
   await expect(account.getByRole('button', { name: 'Abmelden' })).toBeHidden()
+})
+
+test('F17 profile destinations stay accessible without a control source', async ({ page }) => {
+  await overview(page, 'live')
+  const destinations = [
+    ['Änderungen', 'changes'],
+    ['Fehler', 'errors'],
+    ['System', 'system'],
+    ['Einstellungen', 'settings']
+  ]
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.locator('header.top')).toHaveAttribute('data-layout', width === 390 ? /^(compact|tight)$/ : 'wide')
+    await openMenu(page)
+    const nav = page.getByRole('navigation', { name: 'Seiten' })
+    await expect(nav.getByRole('link', { name: 'Übersicht', exact: true })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Steuerung', exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    for (const [name, path] of destinations) {
+      const entry = (await openAccount(page)).getByRole('link', { name, exact: true })
+      await expect(entry.locator('svg.icon')).toBeVisible()
+      await entry.click()
+      await expect(page).toHaveURL(`${base('live')}/${path}`)
+      await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
+    }
+  }
 })
 
 test('F17 a controller that does not answer turns the state in the header to an error', async ({ page }) => {
@@ -163,6 +194,7 @@ test('F3 F16 a chart of a card shows its readings and its values as a table', as
 // The shared elements keep their computed styles with or without the VistaPool stylesheet.
 const SHARED = ['.app-layout', '.app-main', 'header.top', 'header.top .brand',
   'header.top nav.tabs a[aria-current="page"]', 'header.top button.status', 'header.top .account-button',
+  '.account-panel', '.account-panel .account-name', '.account-panel .menu-actions a', '.account-panel .menu-actions svg.icon',
   '.overview > .page-head', '.overview .period-control', '.overview .period-control .period-date',
   '.dashboard-card[data-card="chart:temperature"]', '.dashboard-card[data-card="chart:temperature"] .card-title',
   '.dashboard-card[data-card="chart:temperature"] button.chart-menu-button', '.dashboard-card[data-card="chart:temperature"] .chart-ends',
@@ -205,6 +237,7 @@ test('F19 the shared elements look as ui-kit draws them, in Chromium and in Fire
   await expect(status).toHaveAttribute('data-state', 'ok')
   await expect(page.locator('.overview .period-control .period-date')).toBeVisible()
   await expect(tile(page, 'orp').locator('.reading-primary > .value')).toBeVisible()
+  await expect(await openAccount(page)).toBeVisible()
   // Keep the rendering layer fixed when a stylesheet is toggled.
   await page.evaluate(() => {
     document.documentElement.style.overflow = 'hidden'

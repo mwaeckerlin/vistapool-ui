@@ -1,6 +1,7 @@
 {
+  "app.start_failed": "VistaPool could not be loaded.",
   "app.title": "VistaPool",
-  "app.starting": "The interface is starting …",
+  "app.starting": "Loading VistaPool…",
   "nav.overview": "Overview",
   "nav.changes": "Changes",
   "nav.errors": "Errors",
@@ -178,6 +179,8 @@
   "help.operating.SESSION_MAX_AGE": "A session ends after this time in any case. It may not be shorter than the idle duration.\n\nEmpty means unlimited. A value like 12h applies from 1m. Default: unlimited.",
   "nav.control": "Control",
   "control.title": "Control",
+  "row.edit": "Edit \"{name}\"",
+  "row.edit_tip": "Edit",
   "control.state_read": "Last read on {time}.",
   "control.state_failed": "{reason} Since {since}.",
   "control.state_unread": "The service has not read this source yet.",

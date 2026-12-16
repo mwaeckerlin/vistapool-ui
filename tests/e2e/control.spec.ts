@@ -27,20 +27,25 @@ test('F14 F15 the overview continues with another source after the local status 
 
 /** The row of a point in the section of a source on the page «Steuerung». */
 const row = (page: Page, source: string, point: string) => page.locator(`section[data-source="${source}"] tr[data-point="${point}"]`)
+const value = (page: Page, source: string, point: string) => row(page, source, point).locator('.value-line > .text')
 
 async function control (page: Page): Promise<void> {
   await page.goto(`${base('mariadb')}/control`)
   await expect(page.getByRole('heading', { level: 1, name: 'Steuerung' })).toBeVisible()
-  await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.50')
-  await expect(row(page, 'cloud', 'ph_high').locator('.value')).toHaveText('7.50')
+  await expect(value(page, 'modbus', 'ph_high')).toHaveText('7.50')
+  await expect(value(page, 'cloud', 'ph_high')).toHaveText('7.50')
 }
 
 /** Writes a value through the editor of a row and confirms it. */
 async function write (page: Page, source: string, point: string, fill: (r: ReturnType<typeof row>) => Promise<void>): Promise<void> {
   const r = row(page, source, point)
+  await r.locator('[data-action="edit"]').click()
+  await expect(r.locator('.editor :is(input, select)')).toBeFocused()
   await fill(r)
   await r.getByRole('button', { name: 'Speichern', exact: true }).click()
-  await r.getByRole('button', { name: 'Bestätigen' }).click()
+  const confirm = r.getByRole('button', { name: 'Bestätigen' })
+  await expect(confirm).toBeFocused()
+  await confirm.click()
 }
 
 test('F14 F15 the page names the values both sources read', async ({ page }) => {
@@ -48,22 +53,23 @@ test('F14 F15 the page names the values both sources read', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Neu laden', exact: true })).toHaveCount(0)
   for (const source of ['modbus', 'cloud']) {
     await expect(page.locator(`section[data-source="${source}"] [data-source-state="success"]`)).toBeHidden()
-    await expect(row(page, source, 'ph').locator('.value')).toHaveText('7.20')
-    await expect(row(page, source, 'orp').locator('.value')).toHaveText('752 mV')
+    await expect(value(page, source, 'ph')).toHaveText('7.20')
+    await expect(value(page, source, 'orp')).toHaveText('752 mV')
     await expect(row(page, source, 'chlorine')).toHaveCount(0)
-    await expect(row(page, source, 'filtration_mode').locator('.value')).toHaveText('Automatisch')
-    await expect(row(page, source, 'filtration_timer1_start').locator('.value')).toHaveText('08:30')
-    await expect(row(page, source, 'filtration_timer1_stop').locator('.value')).toHaveText('16:30')
-    await expect(row(page, source, 'aux1').locator('.value')).toHaveText('Ein')
-    await expect(row(page, source, 'light').locator('.value')).toHaveText('Aus')
+    await expect(value(page, source, 'filtration_mode')).toHaveText('Automatisch')
+    await expect(value(page, source, 'filtration_timer1_start')).toHaveText('08:30')
+    await expect(value(page, source, 'filtration_timer1_stop')).toHaveText('16:30')
+    await expect(value(page, source, 'aux1')).toHaveText('Ein')
+    await expect(value(page, source, 'light')).toHaveText('Aus')
     // a measurement has no editor
-    await expect(row(page, source, 'ph').getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0)
+    await expect(row(page, source, 'ph').locator('[data-action="edit"]')).toHaveCount(0)
+    await expect(row(page, source, 'ph_high').locator('[data-action="edit"] svg.icon')).toBeVisible()
   }
-  await expect(row(page, 'modbus', 'chlorine_setpoint').locator('.value')).toHaveText('1.50 ppm')
+  await expect(value(page, 'modbus', 'chlorine_setpoint')).toHaveText('1.50 ppm')
   await expect(row(page, 'cloud', 'chlorine_setpoint')).toHaveCount(0)
   await fake('modbus/registers', 'POST', { table: 'holding', address: 0x0504, value: 745 })
-  await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.45')
-  await expect(row(page, 'cloud', 'ph_high').locator('.value')).toHaveText('7.50')
+  await expect(value(page, 'modbus', 'ph_high')).toHaveText('7.45')
+  await expect(value(page, 'cloud', 'ph_high')).toHaveText('7.50')
 })
 
 test('F14 a Modbus write asks for confirmation, is read back and enters the change log', async ({ page }) => {
@@ -71,7 +77,7 @@ test('F14 a Modbus write asks for confirmation, is read back and enters the chan
   await write(page, 'modbus', 'ph_high', async (r) => { await r.locator('input').fill('7,4') })
   await expect(row(page, 'modbus', 'ph_high').locator('.message.success')).toHaveText('Gespeichert. Die Poolsteuerung meldet jetzt: 7.40')
   await page.keyboard.press('Escape')
-  await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.40')
+  await expect(value(page, 'modbus', 'ph_high')).toHaveText('7.40')
   const registers = await fake('modbus')
   expect(registers.holding[String(0x0504)]).toBe(740)
   const written = registers.writes.map((w: { address: number }) => w.address)
@@ -106,6 +112,7 @@ test('F14 F15 a value outside its bounds is refused before anything is sent', as
   await control(page)
   const before = (await fake('modbus')).writes.length
   const r = row(page, 'modbus', 'orp_setpoint')
+  await r.locator('[data-action="edit"]').click()
   await r.locator('input').fill('1200')
   await r.getByRole('button', { name: 'Speichern', exact: true }).click()
   await expect(r.locator('.message.error')).toHaveText('Der Wert liegt über dem Maximum 1000.')

@@ -1,33 +1,6 @@
 /* VistaPool-specific page content and measurement colours. */
 
-/* the state marker of a cell of a table or a list: the place decides the shape */
-td[data-state]::before, dd[data-state]::before {
-  content: "";
-  display: inline-block;
-  width: 0.6em;
-  height: 0.6em;
-  margin-right: 0.4em;
-  border-radius: 50%;
-  background: var(--state);
-}
-
-table.changes td[data-signed-in="false"] { color: var(--text-quiet); font-style: italic; }
-col.col-setting { width: 32%; }
-col.col-subject { width: 25%; }
-table.points td.value { font-variant-numeric: tabular-nums; }
-col.col-point { width: 34%; }
-table.points col.col-value { width: 22%; }
-col.col-edit { width: 44%; }
-
-/* the editor of a point: its field, its unit and the button that writes; its popover asks to
-   confirm, the question above its two buttons */
-/* ui-kit has no field for a time of day: the browser's field, as wide as its value */
-.editor input.time { width: 7rem; font-variant-numeric: tabular-nums; }
 section.source h2 { margin-top: var(--long); }
 
 .dashboard-card[data-card="ph"] { --metric-ink: color-mix(in oklab, var(--series-3) 60%, var(--text)); }
 .dashboard-card[data-card="orp"] { --metric-ink: color-mix(in oklab, var(--series-2) 60%, var(--text)); }
-
-
-/* the system page: key and value lists on panels */
-.system section.sources h3 { margin: 0 0 var(--short); }
