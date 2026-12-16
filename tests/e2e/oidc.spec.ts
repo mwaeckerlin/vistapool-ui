@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { base, csrf, openAccount, password, reset } from './stack'
+import { base, csrf, openAccount, password, reset, tile } from './stack'
 
 test.beforeEach(async () => { await reset() })
 
@@ -7,6 +7,7 @@ test.beforeEach(async () => { await reset() })
 const signIn = 60_000
 
 const app = (): string => `${base('oidc')}/vistapool/`
+const signInRequested = (page: Page) => page.waitForRequest(`${app()}auth/login`, { timeout: signIn })
 
 /** Signs in at Keycloak on the form it shows. */
 async function keycloak (page: Page, user: string): Promise<void> {
@@ -26,15 +27,16 @@ async function signedIn (page: Page, user: string): Promise<void> {
   await page.goto(app())
   await keycloak(page, user)
   await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible({ timeout: signIn })
-  await expect(page.locator('.reading-card').first()).toBeVisible()
-  await expect(page.locator('.reading-card[data-state="loading"]')).toHaveCount(0)
+  await expect(tile(page, 'ph').locator('.value')).toBeVisible()
 }
 
 test('F9 without a session VistaPool opens the identity provider directly', async ({ page }) => {
+  const handoff = signInRequested(page)
   await page.goto(app())
+  await handoff
   await expect(page.locator('input[name="username"]')).toBeVisible({ timeout: signIn })
   await expect(page).toHaveURL(/\/realms\/vistapool\/protocol\/openid-connect\/auth/)
-  await expect(page.locator('.reading-card')).toHaveCount(0)
+  await expect(page.locator('main.login')).toHaveCount(0)
   for (const path of ['api/current', 'api/history?series=ph&from=0&to=1', 'api/changes', 'api/operating', 'api/problems', 'api/system']) {
     expect((await page.request.get(`${app()}${path}`)).status(), path).toBe(401)
   }
@@ -46,8 +48,8 @@ test('F9 a member of the group Home signs in below the base path and sees the va
   expect(new URL(page.url()).pathname).toBe('/vistapool/')
   const sid = (await page.context().cookies()).find((c) => c.name === 'sid')
   expect([sid?.path, sid?.secure, sid?.httpOnly, sid?.sameSite]).toEqual(['/vistapool/', false, true, 'Strict'])
-  await expect(page.locator('.reading-card[data-reading="ph"] .value')).toHaveText('7.00')
-  await expect(page.getByRole('navigation').getByRole('link', { name: 'System' })).toHaveAttribute('href', '/vistapool/system')
+  await expect(tile(page, 'ph').locator('.value')).toHaveText('7.00')
+  await expect((await openAccount(page)).getByRole('link', { name: 'System' })).toHaveAttribute('href', '/vistapool/system')
 })
 
 test('F9 the service refuses a user outside the group Home', async ({ page }) => {
@@ -62,7 +64,13 @@ test('F9 an existing provider session opens the original VistaPool address', asy
   await page.context().clearCookies({ name: 'sid' })
   expect((await page.request.get(`${app()}api/session`)).status()).toBe(401)
   const destination = `${app()}system?view=details#main`
+  await page.evaluate(address => {
+    sessionStorage.setItem('vistapool-ui.oidc.signed-out:/vistapool/', '1')
+    sessionStorage.setItem('vistapool-ui.oidc.destination:/vistapool/', address)
+  }, app())
+  const handoff = signInRequested(page)
   await page.goto(destination)
+  await handoff
   await expect(page.locator('header.top .account-button .label')).toHaveText('home-user', { timeout: signIn })
   await expect(page).toHaveURL(destination)
   await expect(page.locator('main.login')).toHaveCount(0)
@@ -100,11 +108,27 @@ test('F6 F7 F9 only OIDC_ADMIN_GROUP changes the settings, and the change log na
   await expect(page.locator('form[data-setting="RECORDER_KEEPALIVE"] [data-field="source"]')).toHaveText('Vorgabe')
 })
 
-test('F9 logout ends the session here and at the provider', async ({ page }) => {
+test('F9 logout starts SSO and an active provider session returns to the dashboard', async ({ page }) => {
   await signedIn(page, 'home-user')
+  const previous = await csrf(page, app().replace(/\/$/, ''))
+  await page.goto(`${app()}system`)
+  const handoff = signInRequested(page)
   await (await openAccount(page)).getByRole('button', { name: 'Abmelden' }).click()
-  await expect(page).toHaveURL(/\/realms\/vistapool\/protocol\/openid-connect\/logout/, { timeout: signIn })
+  await handoff
+  await expect(page).toHaveURL(app(), { timeout: signIn })
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible()
+  await expect(page.locator('main.login')).toHaveCount(0)
+  expect(await csrf(page, app().replace(/\/$/, ''))).not.toBe(previous)
+})
+
+test('F9 logout without a provider session opens Keycloak directly', async ({ page }) => {
+  await signedIn(page, 'home-user')
+  await page.context().clearCookies({ name: /^(?!sid$).+$/ })
+  const handoff = signInRequested(page)
+  await (await openAccount(page)).getByRole('button', { name: 'Abmelden' }).click()
+  await handoff
+  await expect(page).toHaveURL(/\/realms\/vistapool\/protocol\/openid-connect\/auth/)
+  await expect(page.locator('input[name="username"]')).toBeVisible({ timeout: signIn })
+  await expect(page.locator('main.login')).toHaveCount(0)
   expect((await page.request.get(`${app()}api/session`)).status()).toBe(401)
-  await page.goto(app())
-  await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible()
 })

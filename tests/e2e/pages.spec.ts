@@ -5,8 +5,7 @@ test.beforeEach(async () => { await reset() })
 
 test('F12 the system page names the controller, its source and the recording', async ({ page }) => {
   await overview(page, 'mariadb')
-  await openMenu(page)
-  await page.getByRole('navigation').getByRole('link', { name: 'System' }).click()
+  await (await openAccount(page)).getByRole('link', { name: 'System' }).click()
   await expect(page.locator('[data-field="device_url"]')).toHaveText('http://fake:8080')
   await expect(page.locator('[data-field="source"]')).toHaveText('Statusseite des WLAN-Moduls')
   await expect(page.locator('[data-field="node_uuid"]')).toHaveText('004000344D46500320383432')

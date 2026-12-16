@@ -140,8 +140,8 @@ pub fn device_line(answer: &CurrentAnswer) -> (&'static str, String) {
 /// read, and the ways to the errors and the system page.
 pub fn status() -> Status {
     let links = vec![
-        NavLink { label: t("nav.errors"), href: url("errors"), icon: Some(Icon::Errors) },
-        NavLink { label: t("nav.system"), href: url("system"), icon: Some(Icon::System) },
+        NavLink { label: t("nav.errors"), href: url("errors"), icon: Icon::Errors },
+        NavLink { label: t("nav.system"), href: url("system"), icon: Icon::System },
     ];
     let (state, text, row) = match current() {
         None => ("loading", t("overview.loading"), None),

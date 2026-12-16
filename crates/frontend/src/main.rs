@@ -23,14 +23,8 @@ use leptos_router::hooks::use_location;
 use leptos_router::path;
 use serde::Deserialize;
 use serde_json::json;
-use ui_kit::header::{Header, NavEntry, NavLink};
+use ui_kit::header::{Header, NavEntry, NavLink, current_route, device_account_links};
 use ui_kit::icons::Icon;
-use ui_kit::view::{Level, level};
-
-#[derive(Deserialize)]
-struct LogoutAnswer {
-    logout_url: Option<String>,
-}
 
 #[derive(Deserialize)]
 struct AuthAnswer {
@@ -41,55 +35,54 @@ struct AuthAnswer {
 /// with the language, the level, the settings and the sign-out.
 #[component]
 fn Navigation() -> impl IntoView {
+    let logout_failure = RwSignal::new(None::<Failure>);
     let logout = move |_: ()| {
+        let Some(pending) = ui_kit::oidc::PendingLogout::begin() else { return };
+        let generation = state::generation();
+        logout_failure.set(None);
         spawn_local(async move {
-            let answer = post::<LogoutAnswer>("/api/logout", &json!({})).await;
-            if answer.is_ok() && state::oidc() { auth::signed_out(); }
-            set_session(None);
-            if let Some(target) = answer.ok().and_then(|a| a.logout_url) {
-                if let Some(window) = web_sys::window() {
-                    let _ = window.location().set_href(&target);
+            let _pending = pending;
+            let answer = post::<serde_json::Value>("/api/logout", &json!({})).await;
+            if !state::is_current(generation) { return; }
+            if let Err(failure) = answer {
+                let ended = matches!(&failure, Failure::Api { status: 401, body }
+                    if matches!(body.code.as_str(), "no_session" | "session_expired"));
+                if !ended {
+                    let _ = logout_failure.try_set(Some(failure));
+                    return;
                 }
+            }
+            set_login_reason(None);
+            set_session(None);
+            if state::oidc() && !auth::browser().after_logout() {
+                set_login_reason(Some("oidc_session".into()));
             }
         });
     };
     let pathname = use_location().pathname;
-    // a link is the current page when its path, below the base path, is the path of the address
-    let is_current = Callback::new(move |href: String| {
-        let prefix = base().trim_end_matches('/').to_owned();
-        let relative = |path: &str| {
-            let rest = path.strip_prefix(prefix.as_str()).filter(|r| r.is_empty() || r.starts_with('/')).unwrap_or(path);
-            let rest = rest.trim_end_matches('/');
-            if rest.is_empty() { "/".to_owned() } else { rest.to_owned() }
-        };
-        relative(&pathname.get()) == relative(&href)
-    });
-    // every level shows every page; «Profi» also lists the settings, which the account menu offers
-    // at every level
+    let is_current = Callback::new(move |href: String| current_route(&base(), &pathname.get(), &href));
     let nav = Signal::derive(move || {
-        let page = |key: &str, path: &str, symbol: Icon| NavEntry::Link(NavLink { label: t(key), href: url(path), icon: Some(symbol) });
-        let mut entries = vec![
+        let page = |key, path, icon| NavEntry::Link(NavLink { label: t(key), href: url(path), icon });
+        vec![
             page("nav.overview", "", Icon::Overview),
             page("nav.control", "control", Icon::Parts),
-            page("nav.changes", "changes", Icon::Changes),
-            page("nav.errors", "errors", Icon::Errors),
-            page("nav.system", "system", Icon::System),
-        ];
-        if level() == Level::Expert {
-            entries.push(page("operating.title", "settings", Icon::Settings));
-        }
-        entries
+        ]
     });
     view! {
         <Header
             brand=Signal::derive(|| t("app.title"))
+            brand_image=url("mrw-pool.png")
             home=url("")
             nav=nav
             is_current=is_current
             status=Signal::derive(status::status)
             user=Signal::derive(|| session().and_then(|s| s.username).unwrap_or_else(|| t("changes.no_sign_in")))
-            settings=Signal::derive(|| NavLink { label: t("operating.title"), href: url("settings"), icon: Some(Icon::Settings) })
+            account_links=Signal::derive(|| device_account_links(url, url("settings")))
+            logout_available=Signal::derive(state::oidc)
             on_logout=Callback::new(logout)
+            account_notice=ViewFn::from(move || {
+                (move || logout_failure.get().map(|failure| view! { <widgets::ErrorBox failure=failure /> })).into_any()
+            })
         />
     }
 }
@@ -100,7 +93,6 @@ pub fn open_session(checked: Option<RwSignal<bool>>) {
         if state::auth_mode().is_none() {
             match get::<AuthAnswer>("/api/auth").await {
                 Ok(auth) => {
-                    mark_auth_mode(&auth.mode);
                     set_auth_mode(auth.mode);
                 }
                 Err(failure) => {
@@ -111,20 +103,21 @@ pub fn open_session(checked: Option<RwSignal<bool>>) {
             }
         }
         let oidc = state::oidc();
-        let landing = auth::landing();
+        let browser = auth::browser();
+        let landing = browser.landing();
         let result: Result<SessionInfo, Failure> = get("/api/session").await;
         match result {
             Ok(info) => {
-                if oidc && auth::signed_in(landing.complete) { return; }
+                if oidc && browser.signed_in(landing.completed) { return; }
                 set_login_reason(None);
                 set_session(Some(info));
             }
-            Err(Failure::Api { status: 401, body }) if oidc && body.code == "no_session" => {
-                if let Some(error) = landing.error {
+            Err(Failure::Api { status: 401, body }) if oidc && matches!(body.code.as_str(), "no_session" | "session_expired") => {
+                if let Some(error) = landing.failure {
                     set_login_reason(Some(error));
-                } else if landing.complete {
+                } else if landing.completed || !browser.start() {
                     set_login_reason(Some("oidc_session".into()));
-                } else if auth::start() {
+                } else {
                     return;
                 }
             }
@@ -134,14 +127,6 @@ pub fn open_session(checked: Option<RwSignal<bool>>) {
             checked.set(true);
         }
     });
-}
-
-/// Marks the sign-in mode on the page (`data-auth`): without OpenID Connect there is nothing to
-/// sign out of, so the stylesheet hides the sign-out of the account menu.
-fn mark_auth_mode(mode: &str) {
-    if let Some(root) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.document_element()) {
-        let _ = root.set_attribute("data-auth", mode);
-    }
 }
 
 #[component]
@@ -168,6 +153,9 @@ fn App() -> impl IntoView {
                     return view! { <p class="message info" role="status">{t("app.starting")}</p> }.into_any();
                 }
                 if session().is_none() {
+                    if state::oidc() || state::auth_mode().is_none() {
+                        return view! { <pages::OidcStatus /> }.into_any();
+                    }
                     return view! { <pages::Login /> }.into_any();
                 }
                 view! {

@@ -13,8 +13,8 @@ The interface has the style, the design and the mechanisms of meiertobler-ui: si
 
 ```plantuml
 @startuml user-story
-state "Anmeldung" as Login
-Login : {{salt\n{\n  <b>VistaPool\n  Die Werte sind nur nach der Anmeldung sichtbar.\n  [Anmelden]\n  Sprache | ^Deutsch^\n}\n}}
+state "Anmeldefehler" as LoginError
+LoginError : {{salt\n{\n  Die Sitzung konnte nicht geöffnet werden.\n  [Erneut versuchen]\n}\n}}
 state "Identitätsdienst" as Provider
 Provider : {{salt\n{\n  Username | "home-user"\n  Password | "********"\n  [Sign In]\n}\n}}
 state "Übersicht" as Overview
@@ -33,9 +33,10 @@ state "Änderungen" as Changes
 Changes : {{salt\n{\n  Einstellung ^Alle Einstellungen^\n  {# Zeit | Einstellung | Änderung | Benutzer\n  01.12.2026 18:40 | Messintervall | 60s → 30s | home-user }\n}\n}}
 [*] --> Overview : existing session or no OpenID Connect
 [*] --> Provider : when a session is required
-Login --> Provider : Anmelden
+LoginError --> Provider : Erneut versuchen
 Provider --> Overview : signed in, member of the group
-Provider --> Login : refused, wrong group, foreign state
+Provider --> LoginError : refused, wrong group, foreign state
+Overview --> Provider : Abmelden
 Overview --> Control : Steuerung
 Control --> Confirm : Speichern with a valid value
 Control --> Control : invalid value (message, nothing sent)
@@ -110,7 +111,7 @@ With `METRICS_PORT` set, a second listener serves `/metrics` in the Prometheus t
 
 ### F9 Sign-in
 
-With `OIDC_ISSUER_URL` set, the interface opens the identity provider directly when the browser needs a session and returns to the requested page after sign-in. It uses the authorization code flow with PKCE and admits members of `OIDC_REQUIRED_GROUP`. Logout ends the session at the provider too. Without OpenID Connect the requested page opens directly. Sessions have no time limit unless the operator sets one. An expired session shows the reason.
+With `OIDC_ISSUER_URL` set, the interface opens the identity provider directly when the browser needs a session and returns to the requested page after sign-in. It uses the authorization code flow with PKCE and admits members of `OIDC_REQUIRED_GROUP`. Logout ends the application session and starts sign-in again. An active provider session opens the dashboard. Otherwise the provider asks the user to sign in. Without OpenID Connect the requested page opens directly and an expired session shows the reason. Sessions have no time limit unless the operator sets one.
 
 ### F10 Languages
 
@@ -156,11 +157,11 @@ The user arranges the cards of the overview as in meiertobler-ui: «Kachel hinzu
 
 ### F17 Header with the state of the controller
 
-Every page has the header of meiertobler-ui with the VistaPool logo and name, the pages «Übersicht», «Steuerung», «Änderungen», «Fehler» and «System», the state of the pool controller and the account menu. The same logo appears in the browser tab.
+Every page has the same header component as meiertobler-ui. «Übersicht» and «Steuerung» are in the main navigation. The header uses the transparent MRW pool icon, which also appears in the browser tab.
 
 - The state reads «Poolsteuerung antwortet», «Poolsteuerung antwortet nicht» or «Zustand unbekannt» with its marker; a click opens the state of the last read with its time or its cause, and the links to «Fehler» and «System».
 - The state follows the reads on every page (F2). On a page other than the overview these reads leave the idle timeout of the session running, and a session that expired shows its reason with the next read (F9, A12).
-- The account menu names the user, or «ohne Anmeldung», and holds the language (F10), the level (F18), the link to the settings and «Abmelden». Without OpenID Connect it offers no sign-out (A13).
+- The account menu holds the language (F10), the level (F18) and «Einstellungen». It also holds «Änderungen», «Fehler» and «System» from «Standard» onwards. «Abmelden» is available with OpenID Connect (A13).
 - In a narrow window the pages move into the menu «Menü».
 
 ### F18 Levels
@@ -169,12 +170,12 @@ The account menu offers the levels «Einsteiger», «Standard» and «Profi»; a
 
 - «Einsteiger» shows the water temperature, the pH, the redox potential and the course of the water temperature; a help shows its first paragraph and «Mehr dazu».
 - «Standard» shows every value and the course of every value.
-- «Profi» shows what «Standard» shows and adds «Einstellungen» to the pages of the header.
+- «Profi» uses the same navigation as «Standard».
 - The level stays in the browser with the arrangement (A11); the account button names a level other than «Standard» beside the user.
 
 ### F19 Shared design
 
-The interface uses the stylesheet and the components of ui-kit, the library of meiertobler-ui: the colours, fonts, spacing, header, cards, charts, help, popovers, fields and buttons are those of meiertobler-ui. The stylesheet of the interface adds only what ui-kit does not carry: the layout of the pages, the panel of a card and the card of a current value, which follow the page rules of meiertobler-ui, and the tables and fields of the pages of vistapool-ui.
+Both device applications use the same UI kit for the scrolling page, navigation, cards, date controls, graphs, popovers, forms and page tables. VistaPool supplies pool readings and control fields. Its dashboard shows minimum and maximum for the selected period and offers the same display options as SmartGuard.
 
 ## Assumptions
 

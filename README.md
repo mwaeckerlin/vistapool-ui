@@ -10,7 +10,7 @@ vistapool-ui reads the configured sources at a fixed interval, stores every chan
 
 ### Overview
 
-Open the address supplied by the operator; in the sample installation this is `http://localhost:8743`. With OpenID Connect, «Anmelden» opens the identity provider first.
+Open the address supplied by the operator. In the sample installation this is `http://localhost:8743`. With OpenID Connect, the browser opens the identity provider automatically when it needs to sign in.
 
 The header of every page names the pages, the state of the pool controller and the account; a click on the state shows the last read or its cause. The account menu holds the language, the level and the settings.
 
@@ -224,7 +224,7 @@ Prerequisites: Docker with BuildKit, Node.js with npm, and `npm run setup:browse
 
 The Rust workspace has five crates: `readings` (the values, the parser of the status page and the points of the optional sources, shared by all), `i18n` (the four languages), `server` (the service), `fake` (the test controller: status page, Modbus gateway and cloud) and `frontend` (the Leptos application, compiled to WebAssembly). ARCHITECTURE.md describes the building blocks.
 
-The frontend takes its components and its stylesheet from `ui-kit`, the library of [meiertobler-ui](https://github.com/mwaeckerlin/meiertobler-ui), as a git dependency without a fixed revision; `Cargo.lock` records the commit, and `npm run lock` moves it to the newest. The image build copies `ui-kit.css` from that same source, and `index.html` links it before `crates/frontend/static/style.css`, which holds only the rules of the pages of vistapool-ui. Every text of ui-kit (`ui.*`) stands in the four translation files of `crates/i18n`; a unit test checks them against the keys ui-kit lists. A component vistapool-ui needs and ui-kit lacks goes to meiertobler-ui as a request; `TODO.md` lists the open ones.
+Both applications use the components and stylesheet from the [SmartGuard UI kit](https://github.com/mwaeckerlin/meiertobler-ui). VistaPool's `Cargo.lock` records the source revision used to compile the frontend and copy `ui-kit.css` into the image. `npm run check:frontend` checks that locked frontend for the production WebAssembly target. `npm run lock` refreshes the revision. Changes to a shared layout or widget belong in the UI kit. VistaPool's local stylesheet covers pool-specific content.
 
 ## Internals
 

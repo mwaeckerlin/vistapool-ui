@@ -16,8 +16,10 @@ test('F1 F2 the overview shows local readings and supplements them from other so
   await expect(tile(page, 'conductivity').locator('.value')).toHaveText('45 %')
   await expect(tile(page, 'chlorine')).toHaveCount(0)
   await expect(tile(page, 'temperature')).toHaveAttribute('data-state', 'ok')
-  await expect(page.locator('.message.device')).toHaveAttribute('data-state', 'success')
-  await expect(page.locator('.message.device')).toContainText('Zuletzt gelesen am')
+  const status = page.locator('header.top button.status')
+  await expect(status).toHaveAttribute('data-state', 'ok')
+  await status.click()
+  await expect(page.locator('.status-panel .dot[data-state="ok"]')).toContainText('Zuletzt gelesen am')
   // the browser never talks to the controller: every request the fake received is a GET of its root
   for (const r of await requests()) expect([r.method, r.path]).toEqual(['GET', '/'])
 })
@@ -55,8 +57,8 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
   await overview(page, 'history')
   await setRow('Temperature', '29.0 &#176;C', 'fakeHistory')
   await expect(tile(page, 'temperature').locator('.value')).toHaveText('29.0 °C')
-  await expect(page.locator('.page-head .source')).toHaveAttribute('data-recorder', 'active')
-  const range = page.locator('fieldset.range')
+  const range = page.getByRole('group', { name: 'Zeitraum', exact: true })
+  await expect(range.getByRole('button', { name: '24 Stunden', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const periods: Array<[string, number, string]> = [['7 Tage', 7 * 86400, 'aggregate'], ['30 Tage', 30 * 86400, 'aggregate'], ['1 Jahr', 365 * 86400, 'aggregate'], ['24 Stunden', 86400, 'raw']]
   for (const [label, span, resolution] of periods) {
     // the answer of this period: the page also reads the history of the chosen period at every round
@@ -67,8 +69,9 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
     await range.getByRole('button', { name: label }).click()
     expect((await (await answer).json()).resolution).toBe(resolution)
     await expect(range.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true')
+    if (resolution === 'aggregate') await expect(page.locator('.page-head .source')).toHaveText('Aufgezeichneter Verlauf, Mittelwerte über 15 Minuten.')
+    await expect(tile(page, 'temperature').locator('[data-extrema-for="temperature"]')).toContainText('29.0 °C')
   }
-  await expect(page.locator('.page-head .source')).toHaveText('Aufgezeichneter Verlauf, jede gespeicherte Messung.')
   for (const reading of ['temperature', 'ph', 'orp']) {
     const figure = chart(page, reading)
     const path = figure.locator('path.series')
@@ -87,13 +90,32 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
   // the table of a chart, in the menu of its card, names the recorded values
   const table = await chartTable(page, 'chart:temperature')
   await expect(table.locator('td').filter({ hasText: '29.0' }).first()).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  const earlier = range.getByRole('button', { name: 'Früher', exact: true })
+  const later = range.getByRole('button', { name: 'Später', exact: true })
+  await expect(later).toBeDisabled()
+  await earlier.click()
+  await expect(later).toBeEnabled()
+  await later.click()
+  await expect(later).toBeDisabled()
+
+  await range.getByRole('button', { name: 'Eigener Zeitraum', exact: true }).click()
+  const selected = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname.endsWith('/api/history') && Number(url.searchParams.get('from')) === Date.parse('2020-01-01T23:00:00Z') / 1000
+      && Number(url.searchParams.get('to')) === Date.parse('2020-01-02T23:00:00Z') / 1000
+  })
+  await range.getByLabel('Bis', { exact: true }).fill('2020-01-02')
+  expect((await selected).ok()).toBe(true)
+  await expect(range.getByLabel('Von', { exact: true })).toHaveValue('2020-01-02')
+  await expect(range.locator('.period-date time')).toHaveAttribute('datetime', '2020-01-02')
 })
 
 test('F3 without a database the charts show the values read since the page opened', async ({ page }) => {
   // the page draws the reads from its opening on; the first one it gets is a read of the reset page
   await freshRead(page, 'live', resetAt)
   await overview(page, 'live')
-  await expect(page.locator('.page-head .source')).toHaveAttribute('data-recorder', 'inactive')
   await expect(page.locator('fieldset.range')).toHaveCount(0)
   await expect(card(page, 'chart:chlorine')).toHaveCount(0)
   await setRow('Temperature', '30.5 &#176;C')

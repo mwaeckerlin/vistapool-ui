@@ -68,7 +68,7 @@ export async function overview (page: Page, variant: Variant): Promise<void> {
 export const card = (page: Page, key: string) => page.locator(`.dashboard-card[data-card="${key}"]`)
 
 /** The body of the card of the current value of a reading, with its state. */
-export const tile = (page: Page, reading: string) => page.locator(`.reading-card[data-reading="${reading}"]`)
+export const tile = (page: Page, reading: string) => card(page, reading).locator('.reading-card')
 
 /** The chart of the card of a reading's history. */
 export const chart = (page: Page, reading: string) => card(page, `chart:${reading}`).locator('figure.chart')

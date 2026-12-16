@@ -195,6 +195,7 @@ fn with_timeout(request: RequestBuilder) -> RequestBuilder {
 }
 
 async fn finish<T: DeserializeOwned>(request: Result<gloo_net::http::Request, gloo_net::Error>) -> Result<T, Failure> {
+    let started = generation();
     let online = web_sys::window().map(|w| w.navigator().on_line()).unwrap_or(true);
     if !online {
         return Err(Failure::Offline);
@@ -212,9 +213,14 @@ async fn finish<T: DeserializeOwned>(request: Result<gloo_net::http::Request, gl
         message: format!("HTTP {status}: {}", text.chars().take(200).collect::<String>()),
         params: Value::Null,
     });
-    if SESSION_ENDED.contains(&body.code.as_str()) && session().is_some() {
-        set_login_reason(Some(body.code.clone()));
+    if SESSION_ENDED.contains(&body.code.as_str()) && is_current(started) && session().is_some()
+        && !ui_kit::oidc::logout_pending() {
+        let resume_oidc = status == 401 && oidc();
+        set_login_reason((!resume_oidc).then(|| body.code.clone()));
         set_session(None);
+        if resume_oidc && !crate::auth::browser().start() {
+            set_login_reason(Some("oidc_session".into()));
+        }
     }
     Err(Failure::Api { status, body })
 }
@@ -303,7 +309,7 @@ mod tests {
     fn every_text_of_ui_kit_stands_in_every_language() {
         for lang in Lang::ALL {
             let table = i18n::table(lang);
-            for key in ui_kit::KEYS {
+            for key in ui_kit::KEYS.iter().chain(ui_kit::DEVICE_KEYS) {
                 assert!(table.get(*key).is_some_and(|text| !text.trim().is_empty()), "{} lacks {key}", lang.code());
             }
         }

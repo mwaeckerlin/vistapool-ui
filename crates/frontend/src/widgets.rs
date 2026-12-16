@@ -11,17 +11,9 @@ use ui_kit::view::{Level, level};
 #[component]
 pub fn ErrorBox(failure: Failure) -> impl IntoView {
     let detail = failure.detail();
-    let text = move || failure_text(&failure);
     view! {
-        <div class="message error" role="alert">
-            <p>{text}</p>
-            {(!detail.is_empty()).then(|| view! {
-                <details>
-                    <summary>{move || t("error.details")}</summary>
-                    <p class="detail">{detail.clone()}</p>
-                </details>
-            })}
-        </div>
+        <ui_kit::pages::ErrorMessage text=Signal::derive(move || failure_text(&failure))
+            detail_label=Signal::derive(|| t("error.details")) detail=detail />
     }
 }
 

@@ -78,8 +78,7 @@ test('F18 the level sets the cards of the overview, the help and the settings in
   await expect(help.locator('.help-text')).toContainText('Offen ist die Skalierung')
   await page.keyboard.press('Escape')
   await chooseLevel(page, 'expert')
-  await openMenu(page)
-  await page.getByRole('navigation', { name: 'Seiten' }).getByRole('link', { name: 'Einstellungen' }).click()
+  await (await openAccount(page)).getByRole('link', { name: 'Einstellungen' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible()
   // the level stays in this browser
   await page.reload()
@@ -105,15 +104,32 @@ test('F16 a card is removed, an own chart is added and a removed card comes back
   const own = card(page, 'custom:1')
   await expect(own).toBeVisible()
   await expect(own.locator('figure.chart path.series')).toHaveCount(2)
+  await own.locator('button.chart-menu-button').click()
+  await own.locator('[data-board-action="configure"]').click()
+  await editor.getByRole('radio', { name: '1. Datenreihe', exact: true }).check()
+  await page.keyboard.press('Escape')
+  const comparison = own.locator('svg.scatter-plot')
+  await expect(comparison.locator('.axis-label').last()).toContainText('Wassertemperatur')
+  await expect(comparison.locator('circle[data-series="ph"]').first()).toBeVisible()
   // the removed chart comes back from the list of the existing cards
   await page.locator('button.chart-add').click()
   await editor.getByRole('button', { name: 'Messwerte und Vorlagen' }).click()
   await editor.locator('select').first().selectOption('chart:orp')
   await editor.getByRole('button', { name: 'Hinzufügen', exact: true }).click()
   await expect(card(page, 'chart:orp')).toHaveCount(1)
+  const temperature = card(page, 'temperature')
+  await temperature.locator('button.chart-menu-button').click()
+  await temperature.locator('[data-board-action="configure"]').click()
+  await editor.getByRole('checkbox', { name: 'Summe berechnen', exact: true }).check()
+  await expect(temperature.locator('[data-card-sum="footer"] dd')).toHaveText('28.2 °C')
+  await editor.getByRole('checkbox', { name: 'Summe', exact: true }).check()
+  await page.keyboard.press('Escape')
+  const featuredSum = temperature.locator('[data-card-sum="large"] .value')
+  await expect(featuredSum).toHaveText('28.2 °C')
   // the board stays as the user left it in this browser
   await page.reload()
-  await expect(card(page, 'custom:1')).toBeVisible()
+  await expect(comparison.locator('circle[data-series="ph"]').first()).toBeVisible()
+  await expect(featuredSum).toHaveText('28.2 °C')
   await expect(card(page, 'chart:orp')).toHaveCount(1)
 })
 
@@ -130,16 +146,16 @@ test('F3 F16 a chart of a card shows its readings and its values as a table', as
   await expect(options.locator('[data-chart-table-content]')).toBeHidden()
 })
 
-// The header, the headings and controls of the cards and the help come from ui-kit, the shared
-// design of Meier Tobler: the stylesheet of this application changes none of them. The test reads
-// their computed style and a picture of the header with and without the stylesheet of the
-// application. The panel of a card and the large value of a reading card are page rules that
-// ui-kit.css does not carry; this application copies them from the Meier Tobler interface.
-const SHARED = ['header.top', 'header.top .brand', 'header.top nav.tabs a[aria-current="page"]', 'header.top button.status', 'header.top .account-button',
-  '.dashboard-card[data-card="chart:temperature"] .card-title', '.dashboard-card[data-card="chart:temperature"] button.chart-menu-button',
-  '.reading-card[data-reading="orp"] button.help', '.message.device']
+// The shared elements keep their computed styles with or without the VistaPool stylesheet.
+const SHARED = ['.app-layout', '.app-main', 'header.top', 'header.top .brand',
+  'header.top nav.tabs a[aria-current="page"]', 'header.top button.status', 'header.top .account-button',
+  '.overview > .page-head', '.overview .period-control', '.overview .period-control .period-date',
+  '.dashboard-card[data-card="chart:temperature"]', '.dashboard-card[data-card="chart:temperature"] .card-title',
+  '.dashboard-card[data-card="chart:temperature"] button.chart-menu-button', '.dashboard-card[data-card="chart:temperature"] .chart-ends',
+  '.dashboard-card[data-card="orp"] .reading-card button.help', '.dashboard-card[data-card="orp"] .reading-primary > .value']
 const PROPERTIES = ['font-family', 'font-size', 'font-weight', 'line-height', 'color', 'background-color', 'border-top-width', 'border-top-style', 'border-top-color',
-  'border-top-left-radius', 'padding-top', 'padding-left', 'box-shadow', 'text-transform', 'letter-spacing']
+  'border-top-left-radius', 'padding-top', 'padding-left', 'box-shadow', 'text-transform', 'letter-spacing',
+  'display', 'position', 'gap', 'align-items', 'overflow-y']
 
 async function styles (page: Page): Promise<Record<string, Record<string, string>>> {
   return page.evaluate(([selectors, properties]) => Object.fromEntries(selectors.map((selector) => {
@@ -152,9 +168,9 @@ async function styles (page: Page): Promise<Record<string, Record<string, string
 
 async function applicationStyle (page: Page, on: boolean): Promise<void> {
   await page.evaluate((enabled) => {
-    const link = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href="style.css"]')
-    if (!link) throw new Error('the stylesheet of the application is missing')
-    link.disabled = !enabled
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || !new URL(sheet.href).pathname.endsWith('/ui-kit.css')) sheet.disabled = !enabled
+    }
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   }, on)
 }
@@ -173,10 +189,9 @@ test('F19 the shared elements look as ui-kit draws them, in Chromium and in Fire
   const header = page.locator('header.top')
   const status = header.locator('button.status')
   await expect(status).toHaveAttribute('data-state', 'ok')
-  // without the page layout of the application the document scrolls; a scroll bar would narrow
-  // the header in one of the two pictures
-  // the page layout decides whether Chromium draws the header on a layer of its own, and text on
-  // such a layer gets other edges; a layer of its own in both pictures compares the design alone
+  await expect(page.locator('.overview .period-control .period-date')).toBeVisible()
+  await expect(tile(page, 'orp').locator('.reading-primary > .value')).toBeVisible()
+  // Keep the rendering layer fixed when a stylesheet is toggled.
   await page.evaluate(() => {
     document.documentElement.style.overflow = 'hidden'
     document.querySelector<HTMLElement>('header.top')?.style.setProperty('will-change', 'transform')

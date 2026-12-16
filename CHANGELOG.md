@@ -1,3 +1,8 @@
+- 2026-12-16 **0.1.6**
+    - Share the SmartGuard page styling, dashboard controls, measurement cards, chart options and account menu.
+    - Show minimum and maximum for the selected period and open OpenID Connect directly.
+    - Enlarge the pool waves in the transparent MRW icon.
+
 - 2026-12-15 **0.1.5**
     - Apply the VistaPool logo to the shared header through the brand stylesheet.
 

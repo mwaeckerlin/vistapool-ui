@@ -1,12 +1,13 @@
 //! The login, the page that is not found and the system page.
 
-use crate::state::{Failure, get, login_reason, oidc, t, tf, url};
+use crate::state::{Failure, get, login_reason, set_login_reason, t, tf, url};
 use crate::widgets::ErrorBox;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use readings::{Kind, Reading};
 use serde::Deserialize;
 use serde_json::Value;
+use ui_kit::board::{CardTitle, CardTitleLevel};
 
 /// The reason a login page names: its own text, or the message of the failure behind it.
 fn reason_text(code: &str) -> String {
@@ -18,37 +19,40 @@ fn reason_text(code: &str) -> String {
     }
 }
 
-/// The login: with OpenID Connect the way to the identity provider; without it, after an expired
-/// session, the way back into the interface.
-#[component]
-pub fn Login() -> impl IntoView {
-    view! {
-        <main class="login" id="main">
-            <h1>{move || t("app.title")}</h1>
-            <Show when=move || !oidc()><p>{move || t("login.open_intro")}</p></Show>
-            {move || login_reason().map(|code| view! { <p class="message warning" role="alert" data-reason=code.clone()>{reason_text(&code)}</p> })}
-            <Show
-                when=oidc
-                fallback=move || view! { <p><button type="button" class="primary" on:click=move |_| crate::open_session(None)>{move || t("login.open")}</button></p> }
-            >
-                <p>
-                    // rel="external": the router of the page leaves the click to the browser, which asks the server
-                    <a class="button primary" rel="external" href=url("auth/login")
-                        on:click=move |_| crate::auth::remember_destination()>{move || t("login.oidc")}</a>
-                </p>
-            </Show>
-            <ui_kit::header::LanguageChoice name="language" />
-        </main>
-    }
+fn reason() -> Signal<Option<(String, String)>> {
+    Signal::derive(|| login_reason().map(|code| {
+        let text = reason_text(&code);
+        (code, text)
+    }))
 }
 
 #[component]
+pub fn OidcStatus() -> impl IntoView {
+    let retry = Callback::new(|()| {
+        set_login_reason(None);
+        if crate::state::auth_mode().is_none() {
+            crate::open_session(None);
+        } else if !crate::auth::browser().start() {
+            set_login_reason(Some("oidc_session".into()));
+        }
+    });
+    view! { <ui_kit::pages::OidcStatus pending=Signal::derive(|| t("app.starting")) reason=reason() on_retry=retry /> }
+}
+
+/// Reopens the session when the controller runs without OpenID Connect.
+#[component]
+pub fn Login() -> impl IntoView {
+    view! {
+        <ui_kit::pages::LoginFrame title=Signal::derive(|| t("app.title")) reason=reason()>
+            <p>{move || t("login.open_intro")}</p>
+            <p><button type="button" class="primary" on:click=move |_| crate::open_session(None)>{move || t("login.open")}</button></p>
+        </ui_kit::pages::LoginFrame>
+    }
+}
+#[component]
 pub fn NotFound() -> impl IntoView {
     view! {
-        <section>
-            <h1>{move || t("notfound.title")}</h1>
-            <p><a href=url("")>{move || t("nav.overview")}</a></p>
-        </section>
+        <ui_kit::pages::NotFound title=Signal::derive(|| t("notfound.title")) label=Signal::derive(|| t("nav.overview")) home=url("") />
     }
 }
 
@@ -70,7 +74,7 @@ fn Device() -> impl IntoView {
     });
     view! {
         <section class="document" data-document="device">
-            <h2>{move || t("system.device")}</h2>
+            <CardTitle level=CardTitleLevel::Section>{move || t("system.device")}</CardTitle>
             {move || match answer.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
@@ -117,7 +121,7 @@ fn RecorderPanel() -> impl IntoView {
     let when = |at: Option<f64>| at.map(crate::format::date_time).unwrap_or_else(|| t("system.recorder_never"));
     view! {
         <section class="document recorder">
-            <h2>{move || t("system.recorder")}</h2>
+            <CardTitle level=CardTitleLevel::Section>{move || t("system.recorder")}</CardTitle>
             {move || match info.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
@@ -156,7 +160,7 @@ fn SettingsLink() -> impl IntoView {
     });
     view! {
         <section class="settings-link">
-            <h2>{move || t("operating.title")}</h2>
+            <CardTitle level=CardTitleLevel::Section>{move || t("operating.title")}</CardTitle>
             {move || match info.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
@@ -215,7 +219,7 @@ fn Sources() -> impl IntoView {
     });
     view! {
         <section class="sources">
-            <h2>{move || t("system.sources")}</h2>
+            <CardTitle level=CardTitleLevel::Section>{move || t("system.sources")}</CardTitle>
             {move || match answer.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
@@ -266,7 +270,12 @@ fn Sources() -> impl IntoView {
                                 } else {
                                     view! { <p class="message info" data-field="state">{t(&format!("control.off_{}", source.id))}</p> }.into_any()
                                 };
-                                view! { <section class="document" data-source=source.id.clone()><h3>{name}</h3>{body}</section> }
+                                view! {
+                                    <section class="document" data-source=source.id.clone()>
+                                        <CardTitle level=CardTitleLevel::Subsection>{name}</CardTitle>
+                                        {body}
+                                    </section>
+                                }
                             })
                             .collect_view()}
                     </div>
@@ -281,7 +290,7 @@ fn Sources() -> impl IntoView {
 fn Measurements() -> impl IntoView {
     view! {
         <section class="document" data-document="measurements">
-            <h2>{move || t("overview.values")}</h2>
+            <CardTitle level=CardTitleLevel::Section>{move || t("overview.values")}</CardTitle>
             <dl>
                 {move || {
                     let measurements = crate::status::measurements();

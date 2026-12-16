@@ -77,30 +77,15 @@ pub fn ChangesPage() -> impl IntoView {
     });
 
     let filter = move |a: &ChangesAnswer| {
-        let options = a.settings.clone();
+        let mut options = vec![(String::new(), Signal::derive(|| t("changes.all_settings")))];
+        options.extend(a.settings.iter().map(|name| {
+            let value = name.clone();
+            (value.clone(), Signal::derive(move || setting_label(&value)))
+        }));
         view! {
             <div class="filters">
-                <label>
-                    <span>{t("changes.filter_setting")}</span>
-                    <select
-                        name="setting"
-                        prop:value=move || setting.get()
-                        on:change=move |ev| {
-                            setting.set(event_target_value(&ev));
-                            page.set(0);
-                        }
-                    >
-                        <option value="">{t("changes.all_settings")}</option>
-                        {options
-                            .into_iter()
-                            .map(|name| {
-                                let label = setting_label(&name);
-                                let value = name.clone();
-                                view! { <option value=value selected=move || setting.get() == name>{label}</option> }
-                            })
-                            .collect_view()}
-                    </select>
-                </label>
+                <ui_kit::pages::FilterSelect name="setting" label=Signal::derive(|| t("changes.filter_setting"))
+                    value=setting options=options on_change=Callback::new(move |()| page.set(0)) />
             </div>
         }
     };
@@ -134,39 +119,34 @@ pub fn ChangesPage() -> impl IntoView {
             view! {
                 {filter(&a)}
                 {empty.then(|| view! { <p class="message info" data-changes="empty">{t("changes.empty")}</p> })}
-                <div class="scroll">
-                    <table class="changes" data-changes="active">
-                        <colgroup>
-                            <col class="col-time" />
-                            <col class="col-setting" />
-                            <col class="col-change" />
-                            <col class="col-user" />
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th scope="col">{t("changes.time")}</th>
-                                <th scope="col">{t("changes.setting")}</th>
-                                <th scope="col">{t("changes.change")}</th>
-                                <th scope="col">{t("changes.user")}</th>
-                            </tr>
-                        </thead>
-                        <tbody>{rows}</tbody>
-                    </table>
-                </div>
-                <nav class="pages" aria-label=t("changes.title")>
-                    <button type="button" disabled={current == 0} on:click=move |_| page.update(|p| *p = (*p - 1).max(0))>{t("changes.newer")}</button>
-                    <span>{tf("changes.page", &[("page", (current + 1).to_string()), ("pages", pages.to_string()), ("total", a.total.to_string())])}</span>
-                    <button type="button" disabled={current + 1 >= pages} on:click=move |_| page.update(|p| *p += 1)>{t("changes.older")}</button>
-                </nav>
+                <ui_kit::pages::ScrollTable kind=ui_kit::pages::ListKind::Changes columns=vec![
+                    ("col-time", "changes.time"),
+                    ("col-setting", "changes.setting"),
+                    ("col-change", "changes.change"),
+                    ("col-user", "changes.user"),
+                ]>
+                    {rows}
+                </ui_kit::pages::ScrollTable>
+                <ui_kit::pages::Pagination page=page current=current pages=pages
+                    label=Signal::derive(|| t("changes.title"))
+                    summary=Signal::derive(move || tf("changes.page", &[("page", (current + 1).to_string()), ("pages", pages.to_string()), ("total", a.total.to_string())]))
+                    newer=Signal::derive(|| t("changes.newer")) older=Signal::derive(|| t("changes.older")) />
             }
             .into_any()
         }
     };
 
+    let title = Signal::derive(|| t("changes.title"));
     view! {
         <section class="changes-page">
-            <h1>{move || t("changes.title")}</h1>
-            <p>{move || t("changes.intro")}</p>
+            <header class="with-help">
+                <crate::widgets::Help text_key="changes.intro".to_owned() name=title
+                    caption=Some(Callback::new(move |trigger| view! {
+                        <h1 aria-label=move || title.get()>
+                            {ui_kit::help::label_with_help(title, trigger)}
+                        </h1>
+                    }.into_any())) />
+            </header>
             {body}
         </section>
     }
