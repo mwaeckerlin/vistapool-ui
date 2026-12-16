@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.7**
+    - Use the shared filter build with its corrected label and field references.
+
 - 2026-12-16 **0.1.6**
     - Share the SmartGuard page styling, dashboard controls, measurement cards, chart options and account menu.
     - Show minimum and maximum for the selected period and open OpenID Connect directly.
