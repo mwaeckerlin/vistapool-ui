@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { base, card, openAccount, openMenu, overview, reset, tile } from './stack'
+import { base, card, fake, openAccount, overview, reset, tile } from './stack'
 
 test.beforeEach(async () => { await reset() })
 
@@ -7,19 +7,18 @@ test('F12 the system page names the controller, its source and the recording', a
   await overview(page, 'mariadb')
   await (await openAccount(page)).getByRole('link', { name: 'System' }).click()
   await expect(page.locator('[data-field="device_url"]')).toHaveText('http://fake:8080')
-  await expect(page.locator('[data-field="source"]')).toHaveText('Statusseite des WLAN-Moduls')
+  await expect(page.locator('[data-field="source"]')).toHaveText('Statusseite')
   await expect(page.locator('[data-field="node_uuid"]')).toHaveText('004000344D46500320383432')
   await expect(page.locator('[data-field="version"]')).toHaveText(/^\d+\.\d+\.\d+$/)
-  await expect(page.locator('[data-recorder="active"] [data-state]')).toHaveText('Die Messungen werden gespeichert.')
+  await expect(page.locator('[data-recorder="active"] [data-state]')).toHaveText('Aktiv')
 })
 
 test('F12 F14 the system page names whether each source answers and lists every register of the gateway', async ({ page }) => {
   const modbus = page.locator('section[data-source="modbus"]')
-  // the page reads the sources once; a round after the reset of the fake has read them
-  await expect(async () => {
-    await page.goto(`${base('mariadb')}/system`)
-    await expect(modbus.locator('[data-field="reachable"]')).toHaveText('Ja', { timeout: 2_000 })
-  }).toPass({ timeout: 30_000 })
+  const opening = page.waitForEvent('websocket', socket => new URL(socket.url()).pathname.endsWith('/api/live'))
+  await page.goto(`${base('mariadb')}/system`)
+  const live = await opening
+  await expect(modbus.locator('[data-field="reachable"]')).toHaveText('Ja')
   await expect(modbus.locator('[data-field="address"]')).toHaveText('fake:5020 unit 1')
   await expect(page.locator('section[data-source="cloud"] [data-field="reachable"]')).toHaveText('Ja')
   await expect(page.locator('section[data-source="cloud"] details.registers')).toHaveCount(0)
@@ -30,12 +29,18 @@ test('F12 F14 the system page names whether each source answers and lists every 
   await expect(registers.locator('tbody[data-table="holding"] th')).toHaveText('Holding-Register')
   // pH 7.20, the pH setpoint high 7.50, a register of every page the gateway reads
   await expect(registers.locator('tr[data-register="0x0102"] .value')).toHaveText('720')
-  await expect(registers.locator('tbody[data-table="holding"] tr[data-register="0x0504"] .value')).toHaveText('750')
+  const setpoint = registers.locator('tbody[data-table="holding"] tr[data-register="0x0504"] .value')
+  await expect(setpoint).toHaveText('750')
   for (const address of ['0x0000', '0x0206', '0x0280', '0x0300', '0x0322', '0x0408', '0x0427', '0x0434', '0x04e7', '0x04e8', '0x0502', '0x0600']) {
     await expect(registers.locator(`tbody[data-table="holding"] tr[data-register="${address}"]`), address).toHaveCount(1)
   }
   await expect(registers.locator('tbody[data-table="input"] tr[data-register]')).toHaveCount(18)
   await expect(registers.locator('tbody[data-table="holding"] tr[data-register]')).toHaveCount(16 + 20 + 2 + 13 + 4 + 31 + 13 + 8 + 14 + 16 + 12 * 15)
+  const notification = live.waitForEvent('framereceived', ({ payload }) => typeof payload === 'string' && JSON.parse(payload).sources === true)
+  await fake('modbus/registers', 'POST', { table: 'holding', address: 0x0504, value: 745 })
+  await notification
+  await expect(setpoint).toHaveText('745')
+  await expect(registers).toHaveAttribute('open', '')
 })
 
 test('F11 the help of a value explains it, and the help of ORP names the open scaling', async ({ page }) => {
@@ -74,10 +79,8 @@ for (const [locale, heading, temperature] of [['fr-CH', 'Aperçu', 'Température
 test('F9 without OpenID Connect an expired session shows the reason and continues with a new one', async ({ page }) => {
   await page.goto(`${base('idle')}/system`)
   await expect(page.locator('[data-field="node_uuid"]')).toHaveText('004000344D46500320383432')
-  // The variant ends a session after SESSION_IDLE_TIMEOUT=3s without a request. The system page
-  // asks nothing more once drawn; its header reads the state of the controller every few seconds,
-  // and these reads leave the idle timeout running. The first of them after the timeout finds the
-  // session expired, and the page shows the reason: at most 30s, which covers a loaded machine.
+  // The variant expires after three idle seconds. Live updates and HTTP fallback on System leave
+  // the idle timeout running, and the page reports expiry when the session ends.
   await expect(page.locator('[data-reason="session_expired"]')).toHaveText('Ihre Sitzung ist abgelaufen.', { timeout: 30_000 })
   const answer = await page.request.get(`${base('idle')}/api/current`)
   expect(answer.status()).toBe(401)

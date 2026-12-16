@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.10**
+    - Use the shared WebSocket transport and settings. Hide unavailable controls and simplify the system and error views.
+
 - 2026-12-16 **0.1.9**
     - Use more of the transparent MRW icon for the pool waves.
 

@@ -7,6 +7,7 @@ test('F5 a controller that does not answer is named on the overview and the erro
   await page.goto(base('down'))
   const state = page.locator('header.top button.status')
   await expect(state).toHaveAttribute('data-state', 'error')
+  await expect(page.locator('main').getByText('Die Poolsteuerung antwortet nicht', { exact: false })).toBeHidden()
   await state.click()
   await expect(page.locator('.status-panel .dot[data-state="error"]')).toContainText('Die Poolsteuerung antwortet nicht')
   await expect(tile(page, 'temperature')).toHaveCount(0)
@@ -14,6 +15,7 @@ test('F5 a controller that does not answer is named on the overview and the erro
   const row = page.locator('table.problems tr[data-subject="device"]')
   await expect(row).toHaveAttribute('data-code', 'device_unreachable')
   await expect(row).toContainText('Poolsteuerung')
+  await expect(page.locator('.errors-page').getByText('Fehlgeschlagene Abfragen und unlesbare Messwerte.', { exact: true })).toHaveCount(0)
 })
 
 for (const [mode, code, text] of [
@@ -35,28 +37,24 @@ for (const [mode, code, text] of [
     await diagnostic.getByRole('button').first().click()
     await expect(diagnostic).toContainText('Letzter gelesener Wert; die letzte Messung ist fehlgeschlagen.')
     await page.goto(`${base('live')}/errors`)
-    await expect(page.locator('table.problems tr[data-subject="device"]')).toHaveAttribute('data-code', code)
+    const failure = page.locator('table.problems tr[data-subject="device"]')
+    await expect(failure).toHaveAttribute('data-code', code)
     await reset()
-    await page.goto(base('live'))
+    await expect(failure).toHaveCount(0)
     await expect(status).toHaveAttribute('data-state', 'ok', { timeout: 60_000 })
   })
 }
 
 test('F5 the errors page lists unreadable measurements and omits absent sensors', async ({ page }) => {
-  await setRow('Chlorine concentration', 'error')
-  await overview(page, 'live')
-  await expect.poll(async () => {
-    const response = await page.request.get(`${base('live')}/api/current`)
-    return (await response.json()).readings?.chlorine?.state
-  }).toBe('unreadable')
   await page.goto(`${base('live')}/errors`)
+  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Messfehler.')
+  await setRow('Chlorine concentration', 'error')
   await expect(page.locator('table.problems tr[data-subject="chlorine"]')).toHaveAttribute('data-code', 'unreadable')
   await expect(page.locator('table.problems tr[data-subject="conductivity"]')).toHaveCount(0)
   await setRow('Chlorine concentration', '1.20 ppm')
   await setRow('Conductivity', '45 %')
+  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Messfehler.')
   await overview(page, 'live')
   await expect(tile(page, 'chlorine').locator('.value')).toHaveText('1.20 ppm')
   await expect(tile(page, 'conductivity').locator('.value')).toHaveText('45 %')
-  await page.goto(`${base('live')}/errors`)
-  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Messfehler.')
 })

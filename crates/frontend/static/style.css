@@ -25,10 +25,6 @@ col.col-edit { width: 44%; }
 .editor input.time { width: 7rem; font-variant-numeric: tabular-nums; }
 section.source h2 { margin-top: var(--long); }
 
-/* the variable, the source of the value and the value after a reset, under the field */
-.operating-field .source { flex-basis: 100%; margin: 0; color: var(--text-quiet); font-size: var(--size-small); }
-.operating-field .message { flex-basis: 100%; }
-
 .dashboard-card[data-card="ph"] { --metric-ink: color-mix(in oklab, var(--series-3) 60%, var(--text)); }
 .dashboard-card[data-card="orp"] { --metric-ink: color-mix(in oklab, var(--series-2) 60%, var(--text)); }
 

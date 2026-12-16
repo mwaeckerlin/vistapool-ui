@@ -1,123 +1,33 @@
-//! The settings dialog: the operating settings with the value in effect and its source, each
-//! changeable and resettable to its variable.
+//! The operating settings, saved as the user edits them.
 
-use crate::state::{Failure, get, post, t, tf, url};
+use crate::state::{Failure, generation, get, is_current, post, t};
 use crate::widgets::{ErrorBox, Help};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use serde::Deserialize;
-use serde_json::{Value, json};
-use ui_kit::editors::FormRow;
-use ui_kit::help::HelpCaption;
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct OperatingField {
-    pub name: String,
-    pub default: String,
-    pub variable: Option<String>,
-    pub value: String,
-    pub source: String,
-    /// `{"duration": …}`, `{"retention": …}`, `{"limit": …}` or `{"count": …}`.
-    #[serde(default)]
-    pub kind: Value,
-}
-
-impl OperatingField {
-    /// Whether an empty field means no limit: a retention and a time limit.
-    fn empty_is_unlimited(&self) -> bool {
-        self.kind.get("retention").is_some() || self.kind.get("limit").is_some()
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct OperatingAnswer {
-    pub enabled: bool,
-    pub reason: Option<String>,
-    pub may_configure: bool,
-    pub fields: Vec<OperatingField>,
-}
-
-/// A value as the dialog shows it: an empty retention is «unbefristet».
-pub fn shown(value: &str) -> String {
-    if value.trim().is_empty() { t("operating.unlimited") } else { value.to_owned() }
-}
+use serde_json::json;
+use std::collections::BTreeMap;
+use ui_kit::operating::{Drafts, OperatingField, OperatingFieldRow, SettingsForm, acknowledge_drafts, drafts_of, operating_changes};
+pub use ui_kit::operating::OperatingAnswer;
 
 #[component]
-fn FieldRow(field: OperatingField, editable: bool, answer: RwSignal<Option<Result<OperatingAnswer, Failure>>>) -> impl IntoView {
-    let draft = RwSignal::new(field.value.clone());
-    let busy = RwSignal::new(false);
-    let failure = RwSignal::new(None::<Failure>);
-    let name = field.name.clone();
-    let send = move |value: Value| {
-        let name = name.clone();
-        busy.set(true);
-        failure.set(None);
-        spawn_local(async move {
-            let result = post::<OperatingAnswer>("/api/operating", &json!({ "name": name, "value": value })).await;
-            let _ = busy.try_set(false);
-            match result {
-                Ok(next) => {
-                    let _ = answer.try_set(Some(Ok(next)));
-                }
-                Err(error) => {
-                    let _ = failure.try_set(Some(error));
-                }
-            }
-        });
-    };
-    let save = {
-        let send = send.clone();
-        move |ev: leptos::ev::SubmitEvent| {
-            ev.prevent_default();
-            send(Value::String(draft.get_untracked()));
-        }
-    };
-    let reset = move |_| send(Value::Null);
-    let input_id = format!("operating-{}", field.name);
-    let source = t(&format!("operating.source_{}", field.source));
-    let from_dialog = field.source == "dialog";
-    // a reset lets the variable apply, or the default where no variable is set
-    let reset_label = t(if field.variable.is_some() { "operating.reset" } else { "operating.reset_default" });
-    // beside a value of the dialog, the value that applies after a reset
-    let fallback = from_dialog.then(|| match &field.variable {
-        Some(variable) => format!(" · {}", tf("operating.variable_is", &[("value", shown(variable))])),
-        None => format!(" · {}", tf("operating.default_is", &[("value", shown(&field.default))])),
-    });
-    // an empty field means no limit where the setting allows it; elsewhere the hint is the value in effect
-    let placeholder = if field.empty_is_unlimited() { t("operating.unlimited") } else { shown(&field.value) };
-    let label_key = format!("operating.{}", field.name);
-    let label = Signal::derive(move || t(&label_key));
-    let help_key = format!("help.operating.{}", field.name);
-    let help = Callback::new(move |caption: HelpCaption| view! { <Help text_key=help_key.clone() name=label caption=Some(caption) /> }.into_any());
-    // the value in effect is no change: Save waits until the field differs from it
-    let in_effect = field.value.trim().to_owned();
-    let unchanged = move || draft.with(|d| d.trim() == in_effect);
-    let variable = field.name.clone();
-    let after = move || {
-        view! {
-            {editable.then(|| view! {
-                // every field has an equal button: each saves its own field, none outranks the others
-                <button type="submit" class="save" disabled={
-                    let unchanged = unchanged.clone();
-                    move || busy.get() || unchanged()
-                }>{t("operating.save")}</button>
-                {from_dialog.then(|| view! { <button type="button" class="reset" disabled=move || busy.get() on:click=reset.clone()>{reset_label.clone()}</button> })}
-            })}
-            <p class="source"><code>{variable.clone()}</code>" · "<span data-field="source">{source.clone()}</span>{fallback.clone()}</p>
-            {move || failure.get().map(|f| view! { <ErrorBox failure=f /> })}
-        }
-    };
-    // the children of the form row are drawn by a closure, which takes its own copies
-    let name = field.name.clone();
-    let input_name = field.name.clone();
-    let control = input_id.clone();
-    view! {
-        <form class="operating-field" data-setting=field.name.clone() data-source=field.source.clone() on:submit=save>
-            <FormRow label=label control=control help=Some(help) after=after field=name>
-                <input id=input_id.clone() name=input_name.clone() placeholder=placeholder.clone() disabled=!editable prop:value=move || draft.get() on:input=move |ev| draft.set(event_target_value(&ev)) />
-            </FormRow>
-        </form>
-    }
+fn FieldRow(
+    field: OperatingField,
+    operating: RwSignal<Option<OperatingAnswer>>,
+    editable: bool,
+    drafts: RwSignal<Drafts>,
+    errors: RwSignal<BTreeMap<String, Failure>>,
+) -> impl IntoView {
+    let name = StoredValue::new(field.name.clone());
+    let initial = field.clone();
+    let applied = Signal::derive(move || operating.with(|answer| answer.as_ref()
+        .and_then(|answer| answer.fields.iter().find(|field| field.name == initial.name)).cloned().unwrap_or_else(|| initial.clone())));
+    let invalid = Signal::derive(move || errors.with(|errors| errors.contains_key(&name.get_value())));
+    let error = ViewFn::from(move || (move || errors.with(|errors| errors.get(&name.get_value()).cloned())
+        .map(|failure| view! { <ErrorBox failure=failure /> })).into_any());
+    let help = Callback::new(|(text_key, label, caption)| view! {
+        <Help text_key=text_key name=label caption=Some(caption) />
+    }.into_any());
+    view! { <OperatingFieldRow name=field.name applied=applied editable=editable drafts=drafts invalid=invalid help=help error=error /> }
 }
 
 /// The groups of the settings page with the variables of their fields, in the order of the page.
@@ -146,12 +56,77 @@ fn grouped(mut rest: Vec<OperatingField>) -> Vec<(&'static str, Vec<OperatingFie
 
 #[component]
 pub fn OperatingPage() -> impl IntoView {
-    let answer = RwSignal::new(None::<Result<OperatingAnswer, Failure>>);
+    let initial = RwSignal::new(None::<Result<OperatingAnswer, Failure>>);
+    let operating = RwSignal::new(None::<OperatingAnswer>);
+    let drafts = RwSignal::new(Drafts::new());
+    let errors = RwSignal::new(BTreeMap::<String, Failure>::new());
+    let edits = RwSignal::new(0u32);
+    let busy = RwSignal::new(false);
+    let saved = RwSignal::new(false);
+    let started = generation();
     spawn_local(async move {
         let result = get::<OperatingAnswer>("/api/operating").await;
-        let _ = answer.try_set(Some(result));
+        if !is_current(started) || initial.try_get_untracked().is_none() { return; }
+        if let Ok(answer) = &result {
+            drafts.set(drafts_of(&answer.fields));
+            operating.set(Some(answer.clone()));
+        }
+        initial.set(Some(result));
     });
-    let body = move || match answer.get() {
+
+    let changes = move || operating.with(|answer| match answer {
+        Some(answer) if answer.enabled && answer.may_configure => drafts.with(|drafts| operating_changes(&answer.fields, drafts)),
+        _ => BTreeMap::new(),
+    });
+    let dirty = Signal::derive(move || !changes().is_empty());
+    let retry = Trigger::new();
+    let save = move || {
+        if busy.try_get_untracked() != Some(false) { return; }
+        let changes = untrack(changes);
+        if changes.is_empty() { return; }
+        let sent = drafts.get_untracked();
+        let revision = edits.get_untracked();
+        busy.set(true);
+        saved.set(false);
+        errors.set(BTreeMap::new());
+        let started = generation();
+        spawn_local(async move {
+            let mut accepted = None;
+            let mut refusals = BTreeMap::new();
+            // Each response contains all fields. Submit sequentially so an older full response
+            // cannot overwrite a later save, and retain any draft edited while the request ran.
+            for (name, value) in changes {
+                if !is_current(started) || busy.try_get_untracked().is_none() { return; }
+                if drafts.with_untracked(|current| current.get(&name) != sent.get(&name)) { continue; }
+                match post::<OperatingAnswer>("/api/operating", &json!({ "name": name, "value": value })).await {
+                    Ok(answer) => accepted = Some(answer),
+                    Err(failure) => { refusals.insert(name, failure); }
+                }
+            }
+            if !is_current(started) || busy.try_get_untracked().is_none() { return; }
+            if let Some(answer) = accepted {
+                let accepted: Vec<_> = answer.fields.iter().filter(|field| !refusals.contains_key(&field.name)).cloned().collect();
+                drafts.update(|current| acknowledge_drafts(current, &sent, &accepted));
+                operating.set(Some(answer));
+            }
+            refusals.retain(|name, _| drafts.with_untracked(|drafts| drafts.get(name) == sent.get(name)));
+            saved.set(refusals.is_empty() && !dirty.get_untracked());
+            errors.set(refusals);
+            busy.set(false);
+            if edits.get_untracked() != revision { retry.notify(); }
+        });
+    };
+    Effect::new(move |_| { retry.track(); untrack(save); });
+    let edited = move |()| {
+        edits.update(|n| *n += 1);
+        if dirty.get_untracked() { saved.set(false); }
+        errors.update(|errors| {
+            let changes = untrack(changes);
+            errors.retain(|name, _| changes.contains_key(name));
+        });
+    };
+
+    let body = move || match initial.get() {
         None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
         Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
         Some(Ok(a)) => {
@@ -170,7 +145,7 @@ pub fn OperatingPage() -> impl IntoView {
                         view! {
                             <section class="operating-group" aria-labelledby=heading.clone()>
                                 <h2 id=heading.clone()>{t(key)}</h2>
-                                <div class="operating-fields">{members.into_iter().map(|field| view! { <FieldRow field=field editable=editable answer=answer /> }).collect_view()}</div>
+                                <div class="operating-fields">{members.into_iter().map(|field| view! { <FieldRow field=field editable=editable operating=operating drafts=drafts errors=errors /> }).collect_view()}</div>
                             </section>
                         }
                     })
@@ -186,9 +161,12 @@ pub fn OperatingPage() -> impl IntoView {
     view! {
         <section class="operating-page">
             <h1>{move || t("operating.title")}</h1>
-            <p>{move || t("operating.intro")}</p>
-            {body}
-            <p><a href=url("changes")>{move || t("operating.changes")}</a></p>
+            <SettingsForm dirty=dirty saved=saved.into() on_edit=Callback::new(edited)
+                on_save=Callback::new(move |()| save())>
+                <fieldset class="settings-draft">
+                    <div class="service-settings">{body}</div>
+                </fieldset>
+            </SettingsForm>
         </section>
     }
 }

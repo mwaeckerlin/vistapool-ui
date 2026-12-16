@@ -7,6 +7,8 @@ use crate::state::{ErrorBody, Failure, get, post, t, tf};
 use crate::widgets::ErrorBox;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::NavigateOptions;
+use leptos_router::components::Redirect;
 use readings::points::{FILTRATION_MODES, POINTS, Point, PointKind, Refusal, same_value, validate};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,6 +41,23 @@ pub struct SourceView {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct SourcesAnswer {
     pub sources: Vec<SourceView>,
+}
+
+pub fn source_updates() -> RwSignal<Option<Result<SourcesAnswer, Failure>>> {
+    ui_kit::live::watch(|| { let _ = crate::status::sources_round(); }, |initial| {
+        get(if initial { "/api/sources" } else { "/api/sources?renew=false" })
+    })
+}
+
+pub fn last_sources(answer: RwSignal<Option<Result<SourcesAnswer, Failure>>>) -> Memo<Vec<SourceView>> {
+    Memo::new(move |previous: Option<&Vec<SourceView>>| match answer.get() {
+        Some(Ok(answer)) => answer.sources,
+        _ => previous.cloned().unwrap_or_default(),
+    })
+}
+
+pub fn source_snapshot(id: String, sources: Memo<Vec<SourceView>>) -> Memo<Option<SourceView>> {
+    Memo::new(move |_| sources.with(|sources| sources.iter().find(|source| source.id == id).cloned()))
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -106,6 +125,13 @@ fn i18n_number(text: &str) -> Option<f64> {
 #[component]
 fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) -> impl IntoView {
     let draft = RwSignal::new(draft_of(point, &current.get_untracked()));
+    Effect::new(move |previous: Option<String>| {
+        let value = draft_of(point, &current.get());
+        if previous.is_some_and(|old| draft.get_untracked() == old) {
+            draft.set(value.clone());
+        }
+        value
+    });
     let pending = RwSignal::new(None::<Value>);
     let refusal = RwSignal::new(None::<Refusal>);
     let busy = RwSignal::new(false);
@@ -139,6 +165,7 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
     let target = StoredValue::new(source.clone());
     let confirm = move |_| {
         let Some(value) = pending.get_untracked() else { return };
+        let submitted = draft.get_untracked();
         pending.set(None);
         busy.set(true);
         let path = format!("/api/sources/{}/points/{}", target.get_value(), point.key);
@@ -147,7 +174,9 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
             if let Ok(answer) = &result {
                 if let Some(reading) = &answer.reading {
                     let _ = current.try_set(reading.clone());
-                    let _ = draft.try_set(draft_of(point, reading));
+                    if draft.try_get_untracked() == Some(submitted) {
+                        let _ = draft.try_set(draft_of(point, reading));
+                    }
                 }
             }
             let _ = outcome.try_set(Some(result));
@@ -229,15 +258,24 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>) 
 
 /// The values of one source that is on, a row per point it gives.
 #[component]
-fn SourceTable(source: SourceView) -> impl IntoView {
-    let values = source.values.clone().unwrap_or_default();
-    let rows = POINTS
-        .iter()
-        .filter(|p| values.get(p.key).is_some_and(|value| !value.is_null() || source.writable.iter().any(|key| key == p.key)))
-        .map(|point| {
-            let current = RwSignal::new(values[point.key].clone());
-            let editable = source.writable.iter().any(|k| k == point.key);
-            let id = source.id.clone();
+fn SourceTable(id: String, source: Memo<Option<SourceView>>) -> impl IntoView {
+    let rows = move || source.with(|source| {
+        let Some(source) = source.as_ref() else { return Vec::new() };
+        let Some(values) = source.values.as_ref() else { return Vec::new() };
+        POINTS.iter().filter_map(|point| {
+            let editable = source.writable.iter().any(|key| key == point.key);
+            values.get(point.key).filter(|value| !value.is_null() || editable).map(|_| (point, editable))
+        }).collect::<Vec<_>>()
+    });
+    let row = move |(point, editable): (&'static Point, bool)| {
+            let value = Memo::new(move |_| source.with(|snapshot| snapshot.as_ref()?.values.as_ref()?.get(point.key).cloned()).unwrap_or(Value::Null));
+            let current = RwSignal::new(value.get_untracked());
+            Effect::new(move |_| {
+                let next = value.get();
+                if current.get_untracked() != next {
+                    current.set(next);
+                }
+            });
             view! {
                 <tr data-point=point.key>
                     <th scope="row">{move || point_name(point.key)}</th>
@@ -245,10 +283,9 @@ fn SourceTable(source: SourceView) -> impl IntoView {
                     <td class="edit">{editable.then(|| view! { <PointEditor source=id.clone() point=point current=current /> })}</td>
                 </tr>
             }
-        })
-        .collect_view();
+    };
     view! {
-        <div class="scroll">
+        <div class="scroll" hidden=move || rows().is_empty()>
             <table class="points">
                 <colgroup>
                     <col class="col-point" />
@@ -262,7 +299,7 @@ fn SourceTable(source: SourceView) -> impl IntoView {
                         <th scope="col">{move || t("control.change")}</th>
                     </tr>
                 </thead>
-                <tbody>{rows}</tbody>
+                <tbody><For each=rows key=|(point, editable)| (point.key, *editable) children=row /></tbody>
             </table>
         </div>
     }
@@ -270,51 +307,37 @@ fn SourceTable(source: SourceView) -> impl IntoView {
 
 #[component]
 pub fn ControlPage() -> impl IntoView {
-    let answer = RwSignal::new(None::<Result<SourcesAnswer, Failure>>);
-    let load = move || {
-        spawn_local(async move {
-            let result = get::<SourcesAnswer>("/api/sources").await;
-            let _ = answer.try_set(Some(result));
-        });
-    };
-    load();
-    let body = move || match answer.get() {
-        None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
-        Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
-        Some(Ok(a)) => a
-            .sources
-            .into_iter()
-            .map(|source| {
-                let id = source.id.clone();
-                let heading = format!("source-{id}");
-                let content = if !source.enabled {
-                    view! { <p class="message info" data-source-state="off">{t(&format!("control.off_{id}"))}</p> }.into_any()
-                } else {
-                    let (state, text) = source_state(&source);
-                    view! {
-                        <p class=format!("message {state}") data-source-state=state>{text}</p>
-                        <SourceTable source=source />
-                    }
-                    .into_any()
-                };
-                let labelled_by = heading.clone();
-                let name = source_name(&id);
-                view! {
-                    <section class="source" data-source=id aria-labelledby=labelled_by>
-                        <h2 id=heading>{name}</h2>
-                        {content}
-                    </section>
-                }
-            })
-            .collect_view()
-            .into_any(),
+    let answer = source_updates();
+    let sources = last_sources(answer);
+    let ids = Memo::new(move |_| sources.with(|sources| sources.iter().filter(|source| source.enabled).map(|source| source.id.clone()).collect::<Vec<_>>()));
+    let source_panel = move |id: String| {
+        let heading = format!("source-{id}");
+        let labelled_by = heading.clone();
+        let name = id.clone();
+        let source = source_snapshot(id.clone(), sources);
+        view! {
+            <section class="source" data-source=id.clone() aria-labelledby=labelled_by>
+                <h2 id=heading>{move || source_name(&name)}</h2>
+                {move || source.get().map(|snapshot| {
+                    let (state, text) = source_state(&snapshot);
+                    view! { <p class=format!("message {state}") data-source-state=state hidden=state == "success">{text}</p> }
+                })}
+                <SourceTable id=id source=source />
+            </section>
+        }
     };
     view! {
         <section class="control-page">
             <h1>{move || t("control.title")}</h1>
-            <p>{move || t("control.intro")}</p>
-            <button type="button" class="refresh" on:click=move |_| load()>{move || t("control.refresh")}</button>
-            {body}
+            {move || match answer.get() {
+                None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
+                Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
+                Some(Ok(current)) if !current.sources.iter().any(|source| source.enabled) => view! {
+                    <Redirect path="/system" options=NavigateOptions { replace: true, ..Default::default() } />
+                }.into_any(),
+                Some(Ok(_)) => ().into_any(),
+            }}
+            <For each=move || ids.get() key=|id| id.clone() children=source_panel />
         </section>
     }
 }

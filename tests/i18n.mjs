@@ -42,7 +42,7 @@ for (const m of read('crates/server/src/source.rs').matchAll(/fn kind\(&self\) -
 const points = read('crates/readings/src/points.rs')
 for (const m of points.matchAll(/(?:number|switch|time)\("([a-z0-9_]+)"|key: "([a-z0-9_]+)"/g)) if (!(`point.${m[1] ?? m[2]}` in de)) problems.push(`point without text: ${m[1] ?? m[2]}`)
 for (const m of points.matchAll(/\(\d+, "([a-z]+)"\)/g)) if (!(`mode.${m[1]}` in de)) problems.push(`mode without text: ${m[1]}`)
-for (const id of ['modbus', 'cloud']) for (const key of [`source.${id}`, `control.off_${id}`]) if (!(key in de)) problems.push(`source without text: ${key}`)
+for (const key of ['source.modbus', 'source.cloud', 'system.source_off']) if (!(key in de)) problems.push(`source without text: ${key}`)
 for (const reason of ['read_only', 'wrong_type', 'below_minimum', 'above_maximum', 'not_a_mode', 'not_a_time']) if (!(`refusal.${reason}` in de)) problems.push(`refusal without text: ${reason}`)
 for (const [code, table] of Object.entries(languages)) {
   for (const [key, value] of Object.entries(table)) if (value.includes('ß')) problems.push(`ß in ${code} ${key}`)

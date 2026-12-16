@@ -2,12 +2,12 @@
 //! is off unless its settings are set. The recorder reads every source that is on once per round;
 //! a write goes to one source, is read back, and enters the change log with its user.
 
-use crate::app::{AppState, session, session_with_csrf};
+use crate::app::{AppState, ReadQuery, session_with_csrf};
 use crate::error::ApiError;
 use crate::recorder::unix_now;
 use crate::source::{BoxFuture, REASONS, SourceError};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use readings::points::{POINTS, Point, SOURCES, point, same_value, validate};
 use serde::{Deserialize, Serialize};
@@ -124,8 +124,8 @@ fn source_view(state: &AppState, id: &str) -> Value {
 }
 
 /// Every optional source with its state and, where it is on, its values.
-pub async fn sources(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    session(&state, &headers)?;
+pub async fn sources(State(state): State<Arc<AppState>>, headers: HeaderMap, Query(query): Query<ReadQuery>) -> Result<Json<Value>, ApiError> {
+    query.authorize(&state, &headers)?;
     let list: Vec<Value> = SOURCES.iter().map(|id| source_view(&state, id)).collect();
     Ok(Json(json!({ "sources": list, "points": POINTS })))
 }
@@ -168,7 +168,10 @@ pub async fn write(
         }
         Err(_) => control.current.lock().expect("control lock").values.as_ref().and_then(|v| v.get(point.key).cloned()),
     };
-    control.source.write(point.key, &value).await.map_err(|e| ApiError::source_of(&source, &e))?;
+    if let Err(error) = control.source.write(point.key, &value).await {
+        crate::live::publish(&state, false, true);
+        return Err(ApiError::source_of(&source, &error));
+    }
     tracing::info!(source = %source, point = point.key, %value, user = active.user.as_deref().unwrap_or("-"), "point written");
     // the read-back repeats until it shows the written value or the confirmation time of the source has passed
     let deadline = tokio::time::Instant::now() + control.source.confirmation();
@@ -208,6 +211,7 @@ pub async fn write(
             change_log_failed = true;
         }
     }
+    crate::live::publish(&state, false, true);
     Ok(Json(json!({
         "source": source,
         "point": point.key,

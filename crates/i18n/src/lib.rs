@@ -168,6 +168,8 @@ mod tests {
             "nav.system",
             "system.title",
             "reading.ph",
+            "overview.maximum",
+            "overview.minimum",
             "unit.temperature",
             "unit.orp",
             "unit.chlorine",

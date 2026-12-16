@@ -63,10 +63,11 @@ fn Navigation() -> impl IntoView {
     let is_current = Callback::new(move |href: String| current_route(&base(), &pathname.get(), &href));
     let nav = Signal::derive(move || {
         let page = |key, path, icon| NavEntry::Link(NavLink { label: t(key), href: url(path), icon });
-        vec![
-            page("nav.overview", "", Icon::Overview),
-            page("nav.control", "control", Icon::Parts),
-        ]
+        let mut entries = vec![page("nav.overview", "", Icon::Overview)];
+        if status::control_available() {
+            entries.push(page("nav.control", "control", Icon::Parts));
+        }
+        entries
     });
     view! {
         <Header
@@ -141,6 +142,8 @@ fn App() -> impl IntoView {
         if signed_in && was != Some(now) {
             userview::load();
             status::start();
+        } else if !signed_in && was != Some(now) {
+            status::stop();
         }
         now
     });

@@ -26,9 +26,9 @@ Confirm : {{salt\n{\n  «pH-Sollwert oben» von 7.50 auf 7.40 setzen?\n  [Bestä
 state "Fehler" as Errors
 Errors : {{salt\n{\n  {# Betroffen | Ursache | Seit\n  Chlorkonzentration | nicht verfügbar | 01.12.2026 18:00 }\n}\n}}
 state "System" as System
-System : {{salt\n{\n  Adresse http://vista-pool.home.arpa\n  Node UUID 004000344D46500320383432\n  Aufzeichnung: Die Messungen werden gespeichert.\n  [Einstellungen öffnen]\n}\n}}
+System : {{salt\n{\n  Adresse http://vista-pool.home.arpa\n  Node UUID 004000344D46500320383432\n  Aufzeichnung: Die Messungen werden gespeichert.\n}\n}}
 state "Einstellungen" as Settings
-Settings : {{salt\n{\n  Messintervall | "60s  " | aus der Umgebungsvariable\n  [Speichern] | [Umgebungsvariable verwenden]\n}\n}}
+Settings : {{salt\n{\n  Messintervall | "30s  " | in den Einstellungen gespeichert\n  [Umgebungsvariable verwenden]\n  Gespeichert.\n}\n}}
 state "Änderungen" as Changes
 Changes : {{salt\n{\n  Einstellung ^Alle Einstellungen^\n  {# Zeit | Einstellung | Änderung | Benutzer\n  01.12.2026 18:40 | Messintervall | 60s → 30s | home-user }\n}\n}}
 [*] --> Overview : existing session or no OpenID Connect
@@ -43,9 +43,9 @@ Control --> Control : invalid value (message, nothing sent)
 Confirm --> Control : Bestätigen (written, read back) / Abbrechen
 Overview --> Errors : Fehler
 Overview --> System : System
-System --> Settings : Einstellungen öffnen
+System --> Settings : Konto → Einstellungen
 Settings --> Settings : Speichern / Umgebungsvariable verwenden
-Settings --> Changes : Änderungen der Einstellungen
+Settings --> Changes : Konto → Änderungen
 Overview --> Changes : Änderungen
 Overview --> Login : Abmelden, session expired
 @enduml
@@ -95,7 +95,7 @@ The page «Fehler» lists failed reads and unreadable measurements with their ca
 
 ### F6 Settings dialog
 
-The operator changes the operating settings while the service runs: read interval, keepalive, the three retentions, points per curve, read timeout, idle and maximum session duration. Each field shows its value, its source (dialog, environment variable, default) and its help; «Speichern» stores it and applies it at once, «Umgebungsvariable verwenden» or «Vorgabe verwenden» removes the stored value.
+The account menu opens the operating settings while the service runs. The page offers the read interval, keepalive, the three retentions, points per curve, read timeout, and idle and maximum session duration. Each field shows its value, source and help. An edit saves after a short pause, when the user presses Enter or when focus leaves the form. The service applies the saved value immediately. «Umgebungsvariable verwenden» or «Vorgabe verwenden» removes the stored value.
 
 - A value outside its bounds is refused with its reason, and nothing changes.
 - The dialog needs a database; with `SETTINGS_DIALOG=false` or without a database only the variables apply and the page says why.

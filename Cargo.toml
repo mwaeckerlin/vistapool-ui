@@ -4,7 +4,7 @@ members = ["crates/readings", "crates/i18n", "crates/server", "crates/fake", "cr
 default-members = ["crates/readings", "crates/i18n", "crates/server", "crates/fake"]
 
 [workspace.package]
-version = "0.1.9"
+version = "0.1.10"
 edition = "2024"
 license = "GPL-3.0-or-later"
 

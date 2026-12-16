@@ -68,6 +68,7 @@ pub struct AppState {
     /// Wakes the recorder when the dialog changes a setting.
     pub operating_changed: tokio::sync::Notify,
     pub current: Mutex<Current>,
+    pub(crate) live: tokio::sync::watch::Sender<crate::live::Revisions>,
 }
 
 type Shared = Arc<AppState>;
@@ -90,6 +91,7 @@ impl AppState {
             dialog: Mutex::new(BTreeMap::new()),
             operating_changed: tokio::sync::Notify::new(),
             current: Mutex::new(current),
+            live: tokio::sync::watch::Sender::new(crate::live::Revisions::default()),
         }
     }
 
@@ -152,6 +154,7 @@ impl AppState {
         *self.operating.lock().expect("operating lock") = operating;
         *self.dialog.lock().expect("dialog lock") = dialog;
         self.operating_changed.notify_waiters();
+        crate::live::publish(self, true, false);
         Ok(operating)
     }
 
@@ -175,7 +178,7 @@ pub(crate) fn session(state: &AppState, headers: &HeaderMap) -> Result<Active, A
 }
 
 /// The session of a read the page makes on its own; the read does not count as activity.
-fn session_peek(state: &AppState, headers: &HeaderMap) -> Result<Active, ApiError> {
+pub(crate) fn session_peek(state: &AppState, headers: &HeaderMap) -> Result<Active, ApiError> {
     let id = cookie_value(headers, SESSION_COOKIE).ok_or_else(ApiError::no_session)?;
     state.sessions.peek(&id).map_err(lookup_error)
 }
@@ -196,9 +199,7 @@ pub(crate) fn session_with_csrf(state: &AppState, headers: &HeaderMap) -> Result
     Ok(active)
 }
 
-pub fn constant_time_equal(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
+pub use live_server::constant_time_equal;
 
 async fn auth_mode(State(state): State<Shared>) -> Json<Value> {
     Json(json!({ "mode": if state.oidc.is_some() { "oidc" } else { "open" } }))
@@ -287,21 +288,31 @@ fn error_body(source: Option<&str>, error: &SourceError) -> Value {
 }
 
 #[derive(Deserialize)]
-struct CurrentQuery {
-    /// `false` for a read the page makes on its own: the header of a page other than the overview
-    /// reads the state of the controller, which leaves the idle timeout of the session running.
+pub struct ReadQuery {
+    /// `false` for a background read that leaves the session's idle timeout running.
     renew: Option<bool>,
 }
 
-/// The values of the last read, the time of that read and why the last read failed.
-async fn current(State(state): State<Shared>, headers: HeaderMap, Query(query): Query<CurrentQuery>) -> Result<Json<Value>, ApiError> {
-    if query.renew == Some(false) {
-        session_peek(&state, &headers)?;
-    } else {
-        session(&state, &headers)?;
+impl ReadQuery {
+    pub(crate) fn authorize(&self, state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+        if self.renew == Some(false) {
+            session_peek(state, headers)?;
+        } else {
+            session(state, headers)?;
+        }
+        Ok(())
     }
+}
+
+/// The values of the last read, the time of that read and why the last read failed.
+async fn current(State(state): State<Shared>, headers: HeaderMap, Query(query): Query<ReadQuery>) -> Result<Json<Value>, ApiError> {
+    query.authorize(&state, &headers)?;
+    Ok(Json(current_body(&state)))
+}
+
+pub(crate) fn current_body(state: &AppState) -> Value {
     let current = state.current.lock().expect("current lock").clone();
-    Ok(Json(json!({
+    json!({
         "readings": current.page.as_ref().map(|p| &p.readings),
         "node_uuid": current.page.as_ref().and_then(|p| p.node_uuid.clone()),
         "read_at": current.read_at,
@@ -309,12 +320,13 @@ async fn current(State(state): State<Shared>, headers: HeaderMap, Query(query): 
         "error": current.error.as_ref().map(|error| error_body(current.source, error)),
         "error_since": current.error_since,
         "interval_seconds": state.operating().recorder_interval.as_secs_f64(),
-    })))
+        "control_available": !state.controls.is_empty(),
+    })
 }
 
 /// The failed read of the controller and unreadable measurements, each with its start.
-async fn problems(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    session(&state, &headers)?;
+async fn problems(State(state): State<Shared>, headers: HeaderMap, Query(query): Query<ReadQuery>) -> Result<Json<Value>, ApiError> {
+    query.authorize(&state, &headers)?;
     let current = state.current.lock().expect("current lock").clone();
     let mut list = Vec::new();
     if let Some(error) = &current.error {
@@ -355,8 +367,8 @@ async fn system(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<
     })))
 }
 
-async fn recorder(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    session(&state, &headers)?;
+async fn recorder(State(state): State<Shared>, headers: HeaderMap, Query(query): Query<ReadQuery>) -> Result<Json<Value>, ApiError> {
+    query.authorize(&state, &headers)?;
     let status = state.recorder_status.lock().expect("status lock").clone();
     let s = state.operating();
     Ok(Json(json!({
@@ -566,16 +578,16 @@ async fn asset(State(state): State<Shared>, uri: axum::http::Uri) -> Response {
         .into_response()
 }
 
-async fn security_headers(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+async fn security_headers(State(state): State<Shared>, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let api = request.uri().path().contains("/api/");
+    let sources = live_server::socket_sources(request.uri(), request.headers(), state.settings.public_url.as_deref(), &state.settings.base_path);
+    let policy = format!("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; \
+        connect-src 'self'{sources}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; \
-             connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
-        ),
+        HeaderValue::from_str(&policy).expect("the content security policy is ASCII"),
     );
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
@@ -592,6 +604,7 @@ pub fn router(state: Shared) -> Router {
         .route("/session", get(session_info))
         .route("/auth", get(auth_mode))
         .route("/current", get(current))
+        .route("/live", axum::routing::any(crate::live::connect))
         .route("/problems", get(problems))
         .route("/system", get(system))
         .route("/recorder", get(recorder))
@@ -614,7 +627,7 @@ pub fn router(state: Shared) -> Router {
         // nest() leaves out the prefix with its trailing slash, where the browser lands after a sign-in
         Router::new().route("/healthz", get(health)).route(&format!("{base}/"), get(asset)).nest(&base, app).fallback(api_not_found)
     };
-    routed.layer(axum::middleware::from_fn(security_headers)).with_state(state)
+    routed.layer(axum::middleware::from_fn_with_state(state.clone(), security_headers)).with_state(state)
 }
 
 #[cfg(test)]

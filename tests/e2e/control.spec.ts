@@ -31,12 +31,8 @@ const row = (page: Page, source: string, point: string) => page.locator(`section
 async function control (page: Page): Promise<void> {
   await page.goto(`${base('mariadb')}/control`)
   await expect(page.getByRole('heading', { level: 1, name: 'Steuerung' })).toBeVisible()
-  // the recorder reads both sources every 2 s; the page loads their state once
-  await expect(async () => {
-    await page.getByRole('button', { name: 'Neu laden' }).click()
-    await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.50', { timeout: 1_000 })
-    await expect(row(page, 'cloud', 'ph_high').locator('.value')).toHaveText('7.50', { timeout: 1_000 })
-  }).toPass({ timeout: 30_000 })
+  await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.50')
+  await expect(row(page, 'cloud', 'ph_high').locator('.value')).toHaveText('7.50')
 }
 
 /** Writes a value through the editor of a row and confirms it. */
@@ -49,8 +45,9 @@ async function write (page: Page, source: string, point: string, fill: (r: Retur
 
 test('F14 F15 the page names the values both sources read', async ({ page }) => {
   await control(page)
+  await expect(page.getByRole('button', { name: 'Neu laden', exact: true })).toHaveCount(0)
   for (const source of ['modbus', 'cloud']) {
-    await expect(page.locator(`section[data-source="${source}"] [data-source-state]`)).toHaveAttribute('data-source-state', 'success')
+    await expect(page.locator(`section[data-source="${source}"] [data-source-state="success"]`)).toBeHidden()
     await expect(row(page, source, 'ph').locator('.value')).toHaveText('7.20')
     await expect(row(page, source, 'orp').locator('.value')).toHaveText('752 mV')
     await expect(row(page, source, 'chlorine')).toHaveCount(0)
@@ -64,6 +61,9 @@ test('F14 F15 the page names the values both sources read', async ({ page }) => 
   }
   await expect(row(page, 'modbus', 'chlorine_setpoint').locator('.value')).toHaveText('1.50 ppm')
   await expect(row(page, 'cloud', 'chlorine_setpoint')).toHaveCount(0)
+  await fake('modbus/registers', 'POST', { table: 'holding', address: 0x0504, value: 745 })
+  await expect(row(page, 'modbus', 'ph_high').locator('.value')).toHaveText('7.45')
+  await expect(row(page, 'cloud', 'ph_high').locator('.value')).toHaveText('7.50')
 })
 
 test('F14 a Modbus write asks for confirmation, is read back and enters the change log', async ({ page }) => {
@@ -114,8 +114,12 @@ test('F14 F15 a value outside its bounds is refused before anything is sent', as
 
 test('F14 F15 a write is refused while its source is off', async ({ page }) => {
   await page.goto(`${base('postgres')}/control`)
-  await expect(page.locator('section[data-source="modbus"] [data-source-state="off"]')).toHaveText('Modbus ist ausgeschaltet: VISTAPOOL_MODBUS_HOST ist nicht gesetzt.')
-  await expect(page.locator('section[data-source="cloud"] [data-source-state="off"]')).toContainText('VISTAPOOL_CLOUD_EMAIL_FILE')
+  await expect(page).toHaveURL(`${base('postgres')}/system`)
+  await expect(page.getByRole('heading', { level: 1, name: 'System' })).toBeVisible()
+  await expect(page.locator('header.top nav.tabs a[href$="/control"]')).toHaveCount(0)
+  for (const source of ['modbus', 'cloud']) {
+    await expect(page.locator(`section.sources [data-source="${source}"] [data-field="state"]`)).toHaveText('Nicht eingerichtet')
+  }
   for (const source of ['modbus', 'cloud']) {
     const answer = await page.request.post(`${base('postgres')}/api/sources/${source}/points/light`, { headers: { 'x-csrf-token': await csrf(page, base('postgres')) }, data: { value: true } })
     expect(answer.status()).toBe(409)
@@ -130,5 +134,5 @@ test('F14 F15 the system page names the state of both sources', async ({ page })
   await expect(page.locator('section.sources [data-source="modbus"] [data-field="address"]')).toHaveText('fake:5020 unit 1')
   await expect(page.locator('section.sources [data-source="cloud"] [data-field="address"]')).toHaveText('http://fake:8082/functions')
   await page.goto(`${base('postgres')}/system`)
-  await expect(page.locator('section.sources [data-source="modbus"] [data-field="state"]')).toContainText('ausgeschaltet')
+  await expect(page.locator('section.sources [data-source="modbus"] [data-field="state"]')).toHaveText('Nicht eingerichtet')
 })

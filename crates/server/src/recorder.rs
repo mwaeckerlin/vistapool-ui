@@ -688,6 +688,7 @@ pub async fn poll(state: &AppState) {
         results
     };
     let (local, controls) = tokio::join!(local, controls);
+    let sources_changed = !controls.is_empty();
     let (mut measured, mut failed) = match local {
         Some((source, Ok(page))) => (Some((source, page)), None),
         Some((source, Err(error))) => (None, Some((source, Err(error)))),
@@ -726,6 +727,7 @@ pub async fn poll(state: &AppState) {
             }
         }
     }
+    crate::live::publish(state, true, sources_changed);
 }
 
 /// The hourly maintenance: aggregation and the retentions.

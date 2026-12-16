@@ -2,6 +2,7 @@ pub mod app;
 pub mod cloud;
 pub mod control;
 pub mod error;
+mod live;
 pub mod metrics;
 pub mod modbus;
 pub mod oidc;

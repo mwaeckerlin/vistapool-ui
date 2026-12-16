@@ -32,7 +32,7 @@ The redox potential reads exactly as the status page of the controller writes it
 
 ### Settings and changes
 
-«Einstellungen öffnen» on the system page opens the operating settings: read interval, keepalive, retentions, points per curve, read timeout and session limits. A stored value takes precedence over the environment variable and applies at once; «Umgebungsvariable verwenden» or «Vorgabe verwenden» removes it. Every field has a help button. «Änderungen» lists every change with its time, old and new value and user.
+The account menu opens «Einstellungen» for the read interval, keepalive, retentions, points per curve, read timeout and session limits. An edit saves after a short pause, when you press Enter or when you leave the form. A stored value takes precedence over the environment variable. «Umgebungsvariable verwenden» or «Vorgabe verwenden» removes it. Every field has a help button. The account menu also opens «Änderungen», which lists each change with its time, old and new value and user.
 
 Choose Deutsch, Français, Italiano or English in the account menu of the header, or on the login page; the first visit uses the first offered browser language.
 

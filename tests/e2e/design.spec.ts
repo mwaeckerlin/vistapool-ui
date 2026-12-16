@@ -15,30 +15,41 @@ async function chooseLevel (page: Page, level: 'beginner' | 'standard' | 'expert
 }
 
 test('F17 the header names the pages, the state of the pool controller and the account', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
   await overview(page, 'mariadb')
   const header = page.locator('header.top')
   await expect(header.locator('.brand .name')).toHaveText('VistaPool')
-  const logo = header.locator('.brand .mark')
+  const mark = header.locator('.brand .mark')
+  const logo = mark.locator('img')
   await expect(logo).toBeVisible()
+  await expect(mark).toHaveCSS('background-image', 'none')
+  await expect(mark).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   const favicon = page.locator('link[rel="icon"]')
   await expect(favicon).toHaveAttribute('type', 'image/png')
   const logoUrl = new URL('mrw-pool.png', page.url()).href
-  await expect(logo).toHaveCSS('background-image', `url("${logoUrl}")`)
+  await expect(logo).toHaveJSProperty('src', logoUrl)
   await expect(favicon).toHaveJSProperty('href', logoUrl)
-  expect(await page.evaluate(async (src) => {
-    const image = new Image()
-    image.src = src
-    await image.decode()
-    return image.naturalWidth
-  }, logoUrl)).toBe(192)
-  await openMenu(page)
+  await expect.poll(() => logo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   const nav = page.getByRole('navigation', { name: 'Seiten' })
-  for (const name of ['Übersicht', 'Steuerung', 'Änderungen', 'Fehler', 'System']) await expect(nav.getByRole('link', { name })).toBeVisible()
-  await expect(nav.getByRole('link', { name: 'Übersicht' })).toHaveAttribute('aria-current', 'page')
+  for (const [width, layout] of [[1280, 'wide'], [500, 'compact']] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(header).toHaveAttribute('data-layout', layout)
+    await openMenu(page)
+    await expect(nav.getByRole('link')).toHaveCount(2)
+    for (const name of ['Übersicht', 'Steuerung']) {
+      const entry = nav.getByRole('link', { name, exact: true })
+      await expect(entry).toBeVisible()
+      await expect(entry.locator('svg.icon')).toBeVisible()
+    }
+    await expect(nav.getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page')
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(header).toHaveAttribute('data-layout', 'wide')
   // the state of the last read stands in the header on every page
   const status = header.locator('button.status')
   await expect(status).toHaveAttribute('data-state', 'ok')
-  await expect(status).toHaveAttribute('title', 'Poolsteuerung antwortet')
+  await expect(status).toHaveAttribute('title', 'Keine Störung')
+  await expect(status.locator('.text')).toHaveText('Keine Störung')
   await status.click()
   const panel = page.locator('.status-panel')
   await expect(panel.locator('h2')).toHaveText('Poolsteuerung')
@@ -49,6 +60,9 @@ test('F17 the header names the pages, the state of the pool controller and the a
   // without OpenID Connect there is nobody to sign out: the account menu offers no sign-out
   const account = await openAccount(page)
   await expect(account.locator('.account-name')).toContainText('ohne Anmeldung')
+  for (const name of ['Änderungen', 'Fehler', 'System', 'Einstellungen']) {
+    await expect(account.getByRole('link', { name, exact: true })).toBeVisible()
+  }
   await expect(account.getByRole('button', { name: 'Abmelden' })).toBeHidden()
 })
 

@@ -113,10 +113,8 @@ pub struct RecorderInfo {
 /// Whether the history is recorded, when the last values were stored, and the last failure.
 #[component]
 fn RecorderPanel() -> impl IntoView {
-    let info = RwSignal::new(None::<Result<RecorderInfo, Failure>>);
-    spawn_local(async move {
-        let result = get::<RecorderInfo>("/api/recorder").await;
-        let _ = info.try_set(Some(result));
+    let info = ui_kit::live::watch(|| { let _ = crate::status::round(); }, |initial| {
+        get::<RecorderInfo>(if initial { "/api/recorder" } else { "/api/recorder?renew=false" })
     });
     let when = |at: Option<f64>| at.map(crate::format::date_time).unwrap_or_else(|| t("system.recorder_never"));
     view! {
@@ -150,47 +148,28 @@ fn RecorderPanel() -> impl IntoView {
     }
 }
 
-/// The way to the settings dialog, or why it is off.
-#[component]
-fn SettingsLink() -> impl IntoView {
-    let info = RwSignal::new(None::<Result<crate::operating::OperatingAnswer, Failure>>);
-    spawn_local(async move {
-        let result = get::<crate::operating::OperatingAnswer>("/api/operating").await;
-        let _ = info.try_set(Some(result));
-    });
-    view! {
-        <section class="settings-link">
-            <CardTitle level=CardTitleLevel::Section>{move || t("operating.title")}</CardTitle>
-            {move || match info.get() {
-                None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
-                Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
-                Some(Ok(a)) if a.enabled => view! { <p><a class="button" href=url("settings")>{t("operating.open")}</a></p> }.into_any(),
-                Some(Ok(a)) => {
-                    let reason = a.reason.unwrap_or_default();
-                    view! { <p class="message info" data-operating="off" data-reason=reason.clone()>{t(&format!("operating.off_{reason}"))}</p> }.into_any()
-                }
-            }}
-        </section>
-    }
-}
-
 /// Every register the last read of the gateway gave, by table and address; a source without
 /// registers (the cloud) shows none.
-fn register_table(source: &crate::control::SourceView) -> Option<impl IntoView + use<>> {
-    let registers = source.values.as_ref()?.get("registers")?.clone();
-    let refused: Vec<String> = registers.get("refused").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-    let note = (!refused.is_empty()).then(|| view! { <p class="message info" data-registers="refused">{tf("system.registers_refused", &[("pages", refused.join(", "))])}</p> });
+fn register_table(source: Memo<Option<crate::control::SourceView>>) -> impl IntoView {
+    let registers = Memo::new(move |_| source.with(|source| source.as_ref()?.values.as_ref()?.get("registers").cloned()));
+    let note = move || {
+        let refused: Vec<String> = registers.with(|r| r.as_ref().and_then(|r| r.get("refused")).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default());
+        (!refused.is_empty()).then(|| view! { <p class="message info" data-registers="refused">{tf("system.registers_refused", &[("pages", refused.join(", "))])}</p> })
+    };
     let body = move |table: &'static str| {
-        let rows: Vec<(String, String)> = registers.get(table).and_then(Value::as_object).map(|o| o.iter().map(|(a, v)| (a.clone(), v.to_string())).collect()).unwrap_or_default();
+        let rows = move || {
+            let values: Vec<(String, String)> = registers.with(|r| r.as_ref().and_then(|r| r.get(table)).and_then(Value::as_object).map(|o| o.iter().map(|(a, v)| (a.clone(), v.to_string())).collect()).unwrap_or_default());
+            values.into_iter().map(|(address, value)| { let key = address.clone(); view! { <tr data-register=key><td>{address}</td><td class="value">{value}</td></tr> } }).collect_view()
+        };
         view! {
             <tbody data-table=table>
                 <tr><th scope="rowgroup" colspan="2">{t(&format!("system.register_{table}"))}</th></tr>
-                {rows.into_iter().map(|(address, value)| { let key = address.clone(); view! { <tr data-register=key><td>{address}</td><td class="value">{value}</td></tr> } }).collect_view()}
+                {rows}
             </tbody>
         }
     };
-    Some(view! {
-        <details class="registers">
+    view! {
+        <details class="registers" hidden=move || registers.with(Option::is_none)>
             <summary>{t("system.registers")}</summary>
             {note}
             <div class="scroll">
@@ -206,82 +185,67 @@ fn register_table(source: &crate::control::SourceView) -> Option<impl IntoView +
                 </table>
             </div>
         </details>
-    })
+    }
 }
 
 /// The optional sources: on or off, whether they answer, their address, their last read and their failed reads.
 #[component]
 fn Sources() -> impl IntoView {
-    let answer = RwSignal::new(None::<Result<crate::control::SourcesAnswer, Failure>>);
-    spawn_local(async move {
-        let result = get::<crate::control::SourcesAnswer>("/api/sources").await;
-        let _ = answer.try_set(Some(result));
-    });
+    let answer = crate::control::source_updates();
+    let sources = crate::control::last_sources(answer);
+    let ids = move || sources.with(|sources| sources.iter().map(|source| (source.id.clone(), source.enabled)).collect::<Vec<_>>());
+    let panel = move |(id, enabled): (String, bool)| {
+        let name = id.clone();
+        let source = crate::control::source_snapshot(id.clone(), sources);
+        let state = Memo::new(move |_| source.with(|source| source.as_ref().map(crate::control::source_state)));
+        let body = if enabled {
+            view! {
+                <dl>
+                    <dt>{t("system.source_state")}</dt>
+                    <dd data-state=move || state.with(|state| state.as_ref().map(|(kind, _)| *kind)) data-field="state">
+                        {move || state.with(|state| state.as_ref().map(|(_, text)| text.clone()))}
+                    </dd>
+                    <dt>{t("system.source_reachable")}</dt>
+                    <dd data-field="reachable">{move || t(match source.with(|source| source.as_ref().and_then(|s| s.reachable)) {
+                        Some(true) => "value.true", Some(false) => "value.false", None => "value.unknown",
+                    })}</dd>
+                    <dt>{t("field.device_url")}</dt>
+                    <dd data-field="address">{move || source.with(|source| source.as_ref().and_then(|s| s.address.clone()))}</dd>
+                    <dt>{t("system.source_errors")}</dt>
+                    <dd data-field="errors">{move || source.with(|source| source.as_ref().map(|s| s.poll_errors.values().sum::<u64>()).unwrap_or_default())}</dd>
+                </dl>
+                <details class="source-measurements">
+                    <summary>{t("overview.values")}</summary>
+                    <dl>
+                        {readings::points::POINTS.iter().filter(|point| !point.writable).map(|point| view! {
+                            <dt>{crate::format::point_name(point.key)}</dt>
+                            <dd data-source-measurement=point.key>{move || t(match source.with(|source| source.as_ref().and_then(|s| s.values.as_ref()).map(|values| values.get(point.key).is_some_and(Value::is_number))) {
+                                Some(true) => "value.available", Some(false) => "value.not_available_short", None => "value.unknown",
+                            })}</dd>
+                        }).collect_view()}
+                    </dl>
+                </details>
+                {register_table(source)}
+            }.into_any()
+        } else {
+            view! { <p class="muted" data-field="state">{t("system.source_off")}</p> }.into_any()
+        };
+        view! {
+            <section class="document" data-source=id>
+                <CardTitle level=CardTitleLevel::Subsection>{move || crate::format::source_name(&name)}</CardTitle>
+                {body}
+            </section>
+        }
+    };
     view! {
         <section class="sources">
             <CardTitle level=CardTitleLevel::Section>{move || t("system.sources")}</CardTitle>
             {move || match answer.get() {
                 None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
-                Some(Ok(a)) => view! {
-                    <div class="grid">
-                        {a.sources
-                            .into_iter()
-                            .map(|source| {
-                                let name = crate::format::source_name(&source.id);
-                                let body = if source.enabled {
-                                    let (state, text) = crate::control::source_state(&source);
-                                    let failed: u64 = source.poll_errors.values().sum();
-                                    let reachable = t(match source.reachable {
-                                        Some(true) => "value.true",
-                                        Some(false) => "value.false",
-                                        None => "value.unknown",
-                                    });
-                                    view! {
-                                        <dl>
-                                            <dt>{t("system.source_state")}</dt>
-                                            <dd data-state=state data-field="state">{text}</dd>
-                                            <dt>{t("system.source_reachable")}</dt>
-                                            <dd data-field="reachable">{reachable}</dd>
-                                            <dt>{t("field.device_url")}</dt>
-                                            <dd data-field="address">{source.address.clone().unwrap_or_default()}</dd>
-                                            <dt>{t("system.source_errors")}</dt>
-                                            <dd data-field="errors">{failed.to_string()}</dd>
-                                        </dl>
-                                        <details class="source-measurements">
-                                            <summary>{t("overview.values")}</summary>
-                                            <dl>
-                                                {readings::points::POINTS.iter().filter(|point| !point.writable).map(|point| {
-                                                    let label = match source.values.as_ref().map(|values| values.get(point.key).is_some_and(Value::is_number)) {
-                                                        Some(true) => "value.available",
-                                                        Some(false) => "value.not_available_short",
-                                                        None => "value.unknown",
-                                                    };
-                                                    view! {
-                                                        <dt>{crate::format::point_name(point.key)}</dt>
-                                                        <dd data-source-measurement=point.key>{t(label)}</dd>
-                                                    }
-                                                }).collect_view()}
-                                            </dl>
-                                        </details>
-                                        {register_table(&source)}
-                                    }
-                                    .into_any()
-                                } else {
-                                    view! { <p class="message info" data-field="state">{t(&format!("control.off_{}", source.id))}</p> }.into_any()
-                                };
-                                view! {
-                                    <section class="document" data-source=source.id.clone()>
-                                        <CardTitle level=CardTitleLevel::Subsection>{name}</CardTitle>
-                                        {body}
-                                    </section>
-                                }
-                            })
-                            .collect_view()}
-                    </div>
-                }
-                .into_any(),
+                Some(Ok(_)) => ().into_any(),
             }}
+            <div class="grid"><For each=ids key=|source| source.clone() children=panel /></div>
         </section>
     }
 }
@@ -323,7 +287,6 @@ pub fn SystemPage() -> impl IntoView {
                 <Measurements />
             </div>
             <Sources />
-            <SettingsLink />
         </section>
     }
 }

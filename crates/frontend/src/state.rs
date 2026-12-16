@@ -268,6 +268,8 @@ pub struct CurrentAnswer {
     pub error: Option<ErrorBody>,
     pub error_since: Option<f64>,
     pub interval_seconds: f64,
+    #[serde(default)]
+    pub control_available: bool,
 }
 
 /// One entry of the change log: a change of an operating setting, or a write to a point of a

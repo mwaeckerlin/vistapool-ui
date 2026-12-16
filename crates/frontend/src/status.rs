@@ -1,7 +1,5 @@
-//! The state of the pool controller for the header of every page and for the overview. One loop
-//! per session reads the current values at the interval of the service; the header shows whether
-//! the controller answers, and the overview draws the values. Without a database the overview
-//! charts the values read since this page opened.
+//! Live status of the pool controller and its sources for the current browser session. An HTTP
+//! snapshot starts the session and keeps it usable when live updates cannot arrive.
 
 use crate::format::{age_text, date_time, failure_text, now_seconds};
 use crate::pages::RecorderInfo;
@@ -9,9 +7,13 @@ use crate::state::{CurrentAnswer, Failure, base, generation, get, is_current, se
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use readings::Kind;
+use serde::Deserialize;
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use ui_kit::header::{NavLink, Status, StatusGroup, StatusRow};
 use ui_kit::icons::Icon;
+use ui_kit::live::Connection;
 
 /// The values of each reading over time, by the key of the reading.
 pub type Points = BTreeMap<String, Vec<(f64, f64)>>;
@@ -20,12 +22,29 @@ pub type Points = BTreeMap<String, Vec<(f64, f64)>>;
 const LEAST_WAIT_MS: f64 = 2000.0;
 /// The wait after a failed read of the current values.
 const FAILED_WAIT_MS: f64 = 10_000.0;
+const LIVE_PROTOCOL: &str = "vistapool-live";
+const MINIMUM_LIVE_AGE_SECONDS: f64 = 30.0;
+
+#[derive(Deserialize)]
+struct LiveUpdate {
+    current: Option<CurrentAnswer>,
+    sources: bool,
+}
+
+#[derive(Default)]
+struct LiveReadings {
+    last_read: Cell<Option<f64>>,
+    pushed: Cell<Option<(u64, f64)>>,
+}
 
 thread_local! {
+    static SOCKET: Connection = Connection::new();
     static CURRENT: ArcRwSignal<Option<Result<CurrentAnswer, Failure>>> = ArcRwSignal::new(None);
     static RECORDER: ArcRwSignal<Option<Result<RecorderInfo, Failure>>> = ArcRwSignal::new(None);
     static LIVE: ArcRwSignal<Points> = ArcRwSignal::new(Points::new());
     static ROUND: ArcRwSignal<u64> = ArcRwSignal::new(0);
+    static SOURCES_ROUND: ArcRwSignal<u64> = ArcRwSignal::new(0);
+    static CONTROL_AVAILABLE: ArcRwSignal<bool> = ArcRwSignal::new(false);
 }
 
 /// The last answer of `/api/current`; none before the first.
@@ -48,9 +67,19 @@ pub fn live() -> Points {
     LIVE.with(|l| l.get())
 }
 
-/// Counts the answers of `/api/current`; the overview reads the recorded history anew with each.
+/// Changes when a new controller snapshot arrives, over WebSocket or HTTP.
 pub fn round() -> u64 {
     ROUND.with(|r| r.get())
+}
+
+/// Changes when an independent control source has fresh information.
+pub fn sources_round() -> u64 {
+    SOURCES_ROUND.with(|round| round.get())
+}
+
+/// Whether the service last reported a source that can expose controls.
+pub fn control_available() -> bool {
+    CONTROL_AVAILABLE.with(|available| available.get())
 }
 
 /// Reads anew whether the service records the history, as the overview does when it opens: the
@@ -78,47 +107,97 @@ fn current_path(overview: bool) -> &'static str {
     if overview { "/api/current" } else { "/api/current?renew=false" }
 }
 
-/// Starts the reads of the current values for the session of the page; they end with that session,
-/// so a sign-out and a new sign-in leave one loop running, and an answer of the earlier session
-/// changes nothing.
+fn publish(answer: Result<CurrentAnswer, Failure>, readings: &LiveReadings, opened: f64) {
+    let already_shown = CURRENT.with(|current| current.with_untracked(|published| {
+        published.as_ref() == Some(&answer)
+            || matches!((published, &answer), (Some(Ok(previous)), Ok(next)) if previous.attempt_at > next.attempt_at)
+    }));
+    if already_shown { return; }
+    if let Ok(current) = &answer {
+        CONTROL_AVAILABLE.with(|available| {
+            if available.get_untracked() != current.control_available { available.set(current.control_available); }
+        });
+    }
+    if let Ok(CurrentAnswer { read_at: Some(at), readings: Some(values), interval_seconds, .. }) = &answer
+        && readings.last_read.get().is_none_or(|last| *at > last)
+        && *at >= opened - interval_seconds
+    {
+        readings.last_read.set(Some(*at));
+        LIVE.with(|live| live.update(|points| {
+            for kind in Kind::ALL {
+                if let Some(value) = values.get(kind.key()).and_then(readings::Reading::number) {
+                    points.entry(kind.key().to_owned()).or_default().push((*at, value));
+                }
+            }
+        }));
+    }
+    CURRENT.with(|current| current.set(Some(answer)));
+    ROUND.with(|round| round.update(|n| *n = n.wrapping_add(1)));
+}
+
+fn sources_changed() {
+    SOURCES_ROUND.with(|round| round.update(|n| *n = n.wrapping_add(1)));
+}
+
+fn wait_ms() -> f64 {
+    CURRENT.with(|current| current.with_untracked(|snapshot| match snapshot {
+        Some(Ok(answer)) => (answer.interval_seconds * 1000.0).max(LEAST_WAIT_MS),
+        _ => FAILED_WAIT_MS,
+    }))
+}
+
+fn live_age() -> f64 {
+    (2.0 * wait_ms() / 1000.0).max(MINIMUM_LIVE_AGE_SECONDS)
+}
+
+pub fn stop() {
+    SOCKET.with(Connection::stop);
+    CURRENT.with(|current| current.set(None));
+    RECORDER.with(|recorder| recorder.set(None));
+    LIVE.with(|live| live.set(Points::new()));
+    CONTROL_AVAILABLE.with(|available| available.set(false));
+}
+
+/// The live connection and the fallback requests for one signed-in session.
 pub fn start() {
+    let Some(session_info) = session() else { return };
+    stop();
     let started = generation();
-    CURRENT.with(|c| c.set(None));
-    LIVE.with(|l| l.set(Points::new()));
     let opened = now_seconds();
+    let stream = Rc::new(LiveReadings::default());
+    SOCKET.with(|socket| {
+        let stream = Rc::clone(&stream);
+        socket.connect(&url("api/live"), LIVE_PROTOCOL, session_info.csrf, move |update: LiveUpdate| {
+            if !is_current(started) || session().is_none() { return; }
+            if let Some(answer) = update.current {
+                let next = stream.pushed.get().map_or(0, |(version, _)| version.wrapping_add(1));
+                stream.pushed.set(Some((next, now_seconds())));
+                publish(Ok(answer), &stream, opened);
+            }
+            if update.sources { sources_changed(); }
+        });
+    });
     spawn_local(async move {
         let alive = move || is_current(started) && session().is_some();
-        let mut last_read: Option<f64> = None;
-        loop {
-            if !alive() {
-                return;
+        let mut initial = true;
+        while alive() {
+            let overview = on_overview();
+            let max_age = live_age();
+            let live = stream.pushed.get().is_some_and(|(_, at)| now_seconds() - at <= max_age)
+                && SOCKET.with(|socket| socket.is_fresh(max_age));
+            // Only the overview's background reads extend the idle session, as before.
+            if initial || overview || !live {
+                initial = false;
+                let pushed = stream.pushed.get();
+                let answer = get::<CurrentAnswer>(current_path(overview)).await;
+                if !alive() { return; }
+                if pushed == stream.pushed.get() && (!live || answer.is_ok()) {
+                    let from_fallback = answer.is_ok() && !SOCKET.with(|socket| socket.is_fresh(max_age));
+                    publish(answer, &stream, opened);
+                    if from_fallback { sources_changed(); }
+                }
             }
-            let answer = get::<CurrentAnswer>(current_path(on_overview())).await;
-            if !alive() {
-                return;
-            }
-            let wait = match &answer {
-                Ok(a) => (a.interval_seconds * 1000.0).max(LEAST_WAIT_MS),
-                Err(_) => FAILED_WAIT_MS,
-            };
-            if let Ok(CurrentAnswer { read_at: Some(at), readings: Some(values), interval_seconds, .. }) = &answer
-                && last_read != Some(*at)
-                && *at >= opened - interval_seconds
-            {
-                last_read = Some(*at);
-                LIVE.with(|l| {
-                    l.update(|points| {
-                        for kind in Kind::ALL {
-                            if let Some(v) = values.get(kind.key()).and_then(readings::Reading::number) {
-                                points.entry(kind.key().to_owned()).or_default().push((*at, v));
-                            }
-                        }
-                    })
-                });
-            }
-            CURRENT.with(|c| c.set(Some(answer)));
-            ROUND.with(|r| r.update(|n| *n += 1));
-            gloo_timers::future::TimeoutFuture::new(wait as u32).await;
+            gloo_timers::future::TimeoutFuture::new(wait_ms() as u32).await;
         }
     });
 }
