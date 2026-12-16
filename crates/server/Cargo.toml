@@ -17,7 +17,7 @@ readings.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 axum = { workspace = true, features = ["ws"] }
-live-server = { git = "https://github.com/mwaeckerlin/meiertobler-ui", rev = "a101198905e2b002532cd51a3e7a2d68292a7391", package = "live-server" }
+live-server = { git = "https://github.com/mwaeckerlin/meiertobler-ui", rev = "965abe0d124f2e8758058022c366f6f16aad3506", package = "live-server" }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

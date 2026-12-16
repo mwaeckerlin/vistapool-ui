@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.15**
+    - Use the corrected shared confirmation dialog.
+
 - 2026-12-16 **0.1.14**
     - Use SmartGuard’s startup screen, device panels, editors and chart interactions.
 

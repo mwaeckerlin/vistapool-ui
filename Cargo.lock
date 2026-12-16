@@ -251,8 +251,8 @@ checksum = "bbbad30e4b4c14a39e3cc8aed085a12a327257c316619c93581e017bc52be591"
 
 [[package]]
 name = "catalogue"
-version = "1.0.43"
-source = "git+https://github.com/mwaeckerlin/meiertobler-ui?rev=a101198905e2b002532cd51a3e7a2d68292a7391#a101198905e2b002532cd51a3e7a2d68292a7391"
+version = "1.0.44"
+source = "git+https://github.com/mwaeckerlin/meiertobler-ui?rev=965abe0d124f2e8758058022c366f6f16aad3506#965abe0d124f2e8758058022c366f6f16aad3506"
 dependencies = [
  "serde",
  "serde_json",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "serde_json",
 ]
@@ -1485,8 +1485,8 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "live-server"
-version = "1.0.43"
-source = "git+https://github.com/mwaeckerlin/meiertobler-ui?rev=a101198905e2b002532cd51a3e7a2d68292a7391#a101198905e2b002532cd51a3e7a2d68292a7391"
+version = "1.0.44"
+source = "git+https://github.com/mwaeckerlin/meiertobler-ui?rev=965abe0d124f2e8758058022c366f6f16aad3506#965abe0d124f2e8758058022c366f6f16aad3506"
 dependencies = [
  "axum",
  "serde_json",
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "readings"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "serde",
  "serde_json",
@@ -3262,8 +3262,8 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui-kit"
-version = "1.0.43"
-source = "git+https://github.com/mwaeckerlin/meiertobler-ui?rev=a101198905e2b002532cd51a3e7a2d68292a7391#a101198905e2b002532cd51a3e7a2d68292a7391"
+version = "1.0.44"
+source = "git+https://github.com/mwaeckerlin/meiertobler-ui?rev=965abe0d124f2e8758058022c366f6f16aad3506#965abe0d124f2e8758058022c366f6f16aad3506"
 dependencies = [
  "catalogue",
  "futures-util",
@@ -3386,7 +3386,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vistapool-fake"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "axum",
  "serde",
@@ -3398,7 +3398,7 @@ dependencies = [
 
 [[package]]
 name = "vistapool-ui"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "axum",
  "base64 0.22.1",
