@@ -379,7 +379,7 @@ pub fn Overview() -> impl IntoView {
         let today = current_day.get_untracked();
         custom.set((from.clamp(0, today), to.clamp(0, today)));
     };
-    let select = move |span| {
+    let select = move |span: Span| {
         let previous = selected_span.get_untracked();
         if previous == Span::Range && span != Span::Range {
             let last = custom.get_untracked().1;
@@ -390,7 +390,7 @@ pub fn Overview() -> impl IntoView {
     let end_day = move || if selected_span.get() == Span::Range { custom.get().1 } else {
         past.get().map_or_else(|| current_day.get(), |(end, _)| zurich::local_day(end))
     };
-    let shift = move |direction| {
+    let shift = move |direction: i64| {
         let Some(days) = selected_span.get_untracked().days() else {
             let (from, to) = custom.get_untracked();
             let today = current_day.get_untracked();

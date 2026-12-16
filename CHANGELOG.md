@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.8**
+    - Use signed day offsets in the VistaPool date selector.
+
 - 2026-12-16 **0.1.7**
     - Use the shared filter build with its corrected label and field references.
 
