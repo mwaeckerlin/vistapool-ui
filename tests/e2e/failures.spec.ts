@@ -47,13 +47,13 @@ for (const [mode, code, text] of [
 
 test('F5 the errors page lists unreadable measurements and omits absent sensors', async ({ page }) => {
   await page.goto(`${base('live')}/errors`)
-  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Messfehler.')
+  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Fehler')
   await setRow('Chlorine concentration', 'error')
   await expect(page.locator('table.problems tr[data-subject="chlorine"]')).toHaveAttribute('data-code', 'unreadable')
   await expect(page.locator('table.problems tr[data-subject="conductivity"]')).toHaveCount(0)
   await setRow('Chlorine concentration', '1.20 ppm')
   await setRow('Conductivity', '45 %')
-  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Messfehler.')
+  await expect(page.locator('[data-errors="empty"]')).toHaveText('Keine Fehler')
   await overview(page, 'live')
   await expect(tile(page, 'chlorine').locator('.value')).toHaveText('1.20 ppm')
   await expect(tile(page, 'conductivity').locator('.value')).toHaveText('45 %')

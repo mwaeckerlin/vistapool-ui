@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.13**
+    - Check the shared error and source views in both browsers and include Keycloak startup diagnostics.
+
 - 2026-12-16 **0.1.12**
     - Keep the source identifier available to both the control panel and its table.
 

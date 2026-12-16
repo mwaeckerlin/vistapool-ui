@@ -342,8 +342,13 @@ export async function upApps (state) {
     await waitFor(`app-${name}`, async () => (await fetch(`http://127.0.0.1:${state.ports[name]}/healthz`)).ok, 120)
   }
   // the realm is imported once its discovery document answers
-  await waitFor('the Keycloak realm vistapool', async () =>
-    (await fetch(`http://127.0.0.1:${state.ports.keycloak}/realms/vistapool/.well-known/openid-configuration`)).ok, 600)
+  try {
+    await waitFor('the Keycloak realm vistapool', async () =>
+      (await fetch(`http://127.0.0.1:${state.ports.keycloak}/realms/vistapool/.well-known/openid-configuration`)).ok, 600)
+  } catch (cause) {
+    const logs = await compose(state, ['--profile', 'oidc', 'logs', '--no-color', '--tail', '40', 'keycloak'], { quiet: true })
+    throw new Error(`${cause.message}\nKeycloak: ${logs.output.trim() || failure(logs)}`, { cause })
+  }
 }
 
 /** Field 22 of /proc/<pid>/stat, the start time of the process; null when it does not exist. */
