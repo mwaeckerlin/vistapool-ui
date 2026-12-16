@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.12**
+    - Keep the source identifier available to both the control panel and its table.
+
 - 2026-12-16 **0.1.11**
     - Use the corrected shared WebSocket URL handling.
 

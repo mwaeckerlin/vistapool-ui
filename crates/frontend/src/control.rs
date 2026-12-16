@@ -315,14 +315,15 @@ pub fn ControlPage() -> impl IntoView {
         let labelled_by = heading.clone();
         let name = id.clone();
         let source = source_snapshot(id.clone(), sources);
+        let table_id = id.clone();
         view! {
-            <section class="source" data-source=id.clone() aria-labelledby=labelled_by>
+            <section class="source" data-source=id aria-labelledby=labelled_by>
                 <h2 id=heading>{move || source_name(&name)}</h2>
                 {move || source.get().map(|snapshot| {
                     let (state, text) = source_state(&snapshot);
                     view! { <p class=format!("message {state}") data-source-state=state hidden=state == "success">{text}</p> }
                 })}
-                <SourceTable id=id source=source />
+                <SourceTable id=table_id source=source />
             </section>
         }
     };
