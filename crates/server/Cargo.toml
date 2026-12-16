@@ -13,6 +13,7 @@ name = "vistapool-ui"
 path = "src/main.rs"
 
 [dependencies]
+i18n.workspace = true
 readings.workspace = true
 serde.workspace = true
 serde_json.workspace = true

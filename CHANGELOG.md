@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.16**
+    - Load the translated startup texts from the VistaPool server.
+
 - 2026-12-16 **0.1.15**
     - Use the corrected shared confirmation dialog.
 

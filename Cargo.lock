@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "serde_json",
 ]
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "readings"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "serde",
  "serde_json",
@@ -3386,7 +3386,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vistapool-fake"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "axum",
  "serde",
@@ -3398,12 +3398,13 @@ dependencies = [
 
 [[package]]
 name = "vistapool-ui"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "getrandom 0.3.4",
  "http-body-util",
+ "i18n",
  "jsonwebtoken",
  "live-server",
  "mime_guess",
