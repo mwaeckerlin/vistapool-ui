@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.9**
+    - Use more of the transparent MRW icon for the pool waves.
+
 - 2026-12-16 **0.1.8**
     - Use signed day offsets in the VistaPool date selector.
 
