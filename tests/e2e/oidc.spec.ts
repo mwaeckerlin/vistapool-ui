@@ -61,19 +61,31 @@ test('F9 the service refuses a user outside the group Home', async ({ page }) =>
 
 test('F9 an existing provider session opens the original VistaPool address', async ({ page }) => {
   await signedIn(page, 'home-user')
-  await page.context().clearCookies({ name: 'sid' })
-  expect((await page.request.get(`${app()}api/session`)).status()).toBe(401)
+  const context = page.context()
+  await page.close()
+  await context.clearCookies({ name: 'sid' })
+  expect((await context.request.get(`${app()}api/session`)).status()).toBe(401)
+
+  const returning = await context.newPage()
   const destination = `${app()}system?view=details#main`
-  await page.evaluate(address => {
+  await returning.addInitScript(({ address, destination }) => {
+    const seeded = 'test:oidc-return-seeded'
+    if (location.href !== destination || sessionStorage.getItem(seeded)) return
+    sessionStorage.setItem(seeded, '1')
     sessionStorage.setItem('vistapool-ui.oidc.signed-out:/vistapool/', '1')
     sessionStorage.setItem('vistapool-ui.oidc.destination:/vistapool/', address)
-  }, app())
-  const handoff = signInRequested(page)
-  await page.goto(destination)
-  await handoff
-  await expect(page.locator('header.top .account-button .label')).toHaveText('home-user', { timeout: signIn })
-  await expect(page).toHaveURL(destination)
-  await expect(page.locator('main.login')).toHaveCount(0)
+  }, { address: app(), destination })
+  const handoff = signInRequested(returning)
+  const provider = returning.waitForRequest(
+    request => new URL(request.url()).pathname === '/realms/vistapool/protocol/openid-connect/auth',
+    { timeout: signIn }
+  )
+  await returning.goto(destination)
+  await Promise.all([handoff, provider])
+  await expect(returning.locator('header.top .account-button .label')).toHaveText('home-user', { timeout: signIn })
+  await expect(returning).toHaveURL(destination)
+  await expect(returning.getByRole('heading', { level: 1, name: 'System' })).toBeVisible()
+  await expect(returning.locator('main.login')).toHaveCount(0)
 })
 
 test('F9 a tampered state is refused', async ({ page }) => {

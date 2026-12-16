@@ -9,7 +9,7 @@ readings.workspace = true
 i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ui-kit = { git = "https://github.com/mwaeckerlin/meiertobler-ui", rev = "965abe0d124f2e8758058022c366f6f16aad3506", package = "ui-kit" }
+ui-kit = { git = "https://github.com/mwaeckerlin/meiertobler-ui", rev = "f82a85ac64c9edc1892fe47f55547de885d7636b", package = "ui-kit" }
 leptos = { version = "0.8", features = ["csr"] }
 leptos_router = "0.8"
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }

@@ -1,3 +1,6 @@
+- 2026-12-16 **0.1.17**
+    - Validate live charts against recorded values in both browsers and check that an existing SSO session restores the original page.
+
 - 2026-12-16 **0.1.16**
     - Load the translated startup texts from the VistaPool server.
 

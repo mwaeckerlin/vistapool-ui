@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { base, card, chart, chartTable, freshRead, overview, removeRow, requests, reset, setRow, tile } from './stack'
 
 /** The time the fake was reset; a read that started later reads the reset page. */
@@ -7,6 +7,27 @@ test.beforeEach(async () => {
   await reset()
   resetAt = Date.now() / 1000
 })
+
+async function recordTemperature (page: Page, value: number) {
+  const after = Math.floor(Date.now() / 1000)
+  const incoming = page.waitForResponse(async response => {
+    if (new URL(response.url()).pathname !== '/api/history' || !response.ok()) return false
+    const history = await response.json()
+    return history.resolution === 'raw' &&
+      (history.series.temperature?.some((point: { t: number, v: number }) => point.t >= after && point.v === value) ?? false)
+  })
+  await setRow('Temperature', `${value} &#176;C`, 'fakeHistory')
+  await incoming
+}
+
+async function recordedTemperatures (page: Page) {
+  const end = Math.floor(Date.now() / 1000) + 1
+  const response = await page.request.get(`${base('history')}/api/history?series=temperature&from=${end - 86400}&to=${end}`)
+  expect(response.ok()).toBe(true)
+  const history = await response.json()
+  expect(history.resolution).toBe('raw')
+  return (history.series.temperature as Array<{ v: number | null }>).map(point => point.v)
+}
 
 test('F1 F2 the overview shows local readings and supplements them from other sources', async ({ page }) => {
   await overview(page, 'mariadb')
@@ -50,12 +71,13 @@ test('F1 F2 unavailable measurements disappear and return after the next success
   await expect(availability('chlorine')).toHaveAttribute('data-availability', 'available')
 })
 
-// the variant `history` records into a MariaDB database of its own and reads a controller no other
-// test changes, so its history holds only what this test and the reads of the run put there
+// The history variant has its own controller and MariaDB database.
+// The browsers in one run share its recorded samples.
 test('F3 F4 the recorded history draws a chart per value for every period', async ({ page }) => {
   await reset('fakeHistory')
   await overview(page, 'history')
-  await setRow('Temperature', '29.0 &#176;C', 'fakeHistory')
+  await expect.poll(async () => (await recordedTemperatures(page)).at(-1)).toBe(28.2)
+  await recordTemperature(page, 29)
   await expect(tile(page, 'temperature').locator('.value')).toHaveText('29.0 °C')
   const range = page.getByRole('group', { name: 'Zeitraum', exact: true })
   await expect(range.getByRole('button', { name: '24 Stunden', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -67,10 +89,24 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
       return url.pathname.endsWith('/api/history') && r.status() === 200 && Math.abs(Number(url.searchParams.get('to')) - Number(url.searchParams.get('from')) - span) <= 2
     })
     await range.getByRole('button', { name: label }).click()
-    expect((await (await answer).json()).resolution).toBe(resolution)
+    const response = await answer
+    const history = await response.json()
+    expect(history.resolution).toBe(resolution)
     await expect(range.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true')
     if (resolution === 'aggregate') await expect(page.locator('.page-head .source')).toHaveText('Aufgezeichneter Verlauf, Mittelwerte über 15 Minuten.')
-    await expect(tile(page, 'temperature').locator('[data-extrema-for="temperature"]')).toContainText('29.0 °C')
+    const { searchParams } = new URL(response.url())
+    const from = Number(searchParams.get('from'))
+    const to = Number(searchParams.get('to'))
+    const points = (history.series.temperature as Array<{ t: number, v: number | null, min?: number | null, max?: number | null }>)
+      .filter(({ t }) => resolution === 'aggregate' ? t + 450 > from && t - 450 < to : t >= from && t < to)
+    const minima = points.map(point => point.min ?? point.v).filter((value): value is number => value != null)
+    const maxima = points.map(point => point.max ?? point.v).filter((value): value is number => value != null)
+    const low = Math.min(...minima)
+    const high = Math.max(...maxima)
+    expect(low).toBeLessThanOrEqual(29)
+    expect(high).toBeGreaterThanOrEqual(29)
+    await expect(tile(page, 'temperature').locator('[data-extrema-for="temperature"] dd'))
+      .toHaveText([`${high.toFixed(1)} °C`, `${low.toFixed(1)} °C`])
   }
   for (const reading of ['temperature', 'ph', 'orp']) {
     const figure = chart(page, reading)
@@ -145,15 +181,13 @@ test('F3 a live redraw waits for table and download controls to finish their nat
   await slot.locator('button.chart-menu-button').click()
   const tableButton = slot.locator('[data-chart-table]')
   const table = slot.locator('[data-chart-table-content]')
+  const recorded = new Set((await recordedTemperatures(page)).map(value => value?.toFixed(1)))
+  const markers = Array.from({ length: 150 }, (_, i) => (300 + i) / 10)
+    .filter(value => !recorded.has(value.toFixed(1))).slice(0, 2)
+  expect(markers).toHaveLength(2)
+  const [pointerValue, keyValue] = markers
   const updateHistory = async (value: number) => {
-    const after = Math.floor(Date.now() / 1000)
-    const incoming = page.waitForResponse(async response => {
-      if (new URL(response.url()).pathname !== '/api/history' || !response.ok()) return false
-      const history = await response.json()
-      return history.series.temperature?.some((point: { t: number, v: number }) => point.t >= after && point.v === value) ?? false
-    })
-    await setRow('Temperature', `${value} &#176;C`, 'fakeHistory')
-    await incoming
+    await recordTemperature(page, value)
     await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   }
 
@@ -161,28 +195,30 @@ test('F3 a live redraw waits for table and download controls to finish their nat
   const original = await figure.elementHandle()
   await page.mouse.down()
   try {
-    await updateHistory(32.4)
+    await updateHistory(pointerValue)
     expect(await original?.evaluate(element => element.isConnected)).toBe(true)
   } finally {
     await page.mouse.up()
     await original?.dispose()
   }
-  await expect(table.getByRole('cell', { name: '32.4', exact: true }).first()).toBeVisible()
+  await expect(table.getByRole('cell', { name: pointerValue.toFixed(1), exact: true }).first()).toBeVisible()
 
   const button = table.locator('[data-chart-download]')
+  const updatedCells = table.getByRole('cell', { name: keyValue.toFixed(1), exact: true })
+  await expect(updatedCells).toHaveCount(0)
   await button.focus()
   const download = page.waitForEvent('download')
   await page.keyboard.down('Space')
   try {
-    await updateHistory(33.6)
+    await updateHistory(keyValue)
     await expect(button).toBeFocused()
-    await expect(table.getByRole('cell', { name: '33.6', exact: true })).toHaveCount(0)
+    await expect(updatedCells).toHaveCount(0)
   } finally {
     await page.keyboard.up('Space')
   }
   expect((await download).suggestedFilename()).toBe('chart.csv')
   await expect(button).toBeFocused()
-  await expect(table.getByRole('cell', { name: '33.6', exact: true }).first()).toBeVisible()
+  await expect(updatedCells.first()).toBeVisible()
 })
 
 test('F3 without a database the charts show the values read since the page opened', async ({ page }) => {
