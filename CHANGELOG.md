@@ -1,3 +1,6 @@
+- 2026-12-17 **0.1.18**
+    - Fit notices to their text using the shared message layout.
+
 - 2026-12-16 **0.1.17**
     - Validate live charts against recorded values in both browsers and check that an existing SSO session restores the original page.
 

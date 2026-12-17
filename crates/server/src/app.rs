@@ -552,7 +552,7 @@ struct Web;
 
 async fn asset(State(state): State<Shared>, uri: axum::http::Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    let (name, data) = if let Some((name, data)) = live_server::startup::asset(
+    let (name, mut data) = if let Some((name, data)) = live_server::startup::asset(
         path,
         &state.settings.base_path,
         "VistaPool",
@@ -568,6 +568,7 @@ async fn asset(State(state): State<Shared>, uri: axum::http::Uri) -> Response {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     };
     let mime = mime_guess::from_path(name).first_or_octet_stream();
+    mrw_assets::add_message_layout(name, &mut data);
     let etag = format!("\"{}\"", crate::session::hex(&sha2::Sha256::digest(&data)));
     (
         [

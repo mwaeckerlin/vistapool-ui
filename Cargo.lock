@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "serde_json",
 ]
@@ -1596,6 +1596,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "mrw-assets"
+version = "0.1.2"
+source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.2#c55f508be507e36eaa17cdab6de51dba7bbaa1f7"
+
+[[package]]
 name = "next_tuple"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2075,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "readings"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "serde",
  "serde_json",
@@ -3386,7 +3391,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vistapool-fake"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "axum",
  "serde",
@@ -3398,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "vistapool-ui"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3408,6 +3413,7 @@ dependencies = [
  "jsonwebtoken",
  "live-server",
  "mime_guess",
+ "mrw-assets",
  "readings",
  "reqwest",
  "rust-embed",
