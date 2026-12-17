@@ -1,3 +1,6 @@
+- 2026-12-17 **0.1.19**
+    - Use the shared layout that keeps navigation visible while content scrolls.
+
 - 2026-12-17 **0.1.18**
     - Fit notices to their text using the shared message layout.
 
