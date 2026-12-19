@@ -21,17 +21,7 @@ pub async fn build(settings: settings::Settings) -> Result<Arc<app::AppState>, S
         .map(|url| source::LocalPage::new(url, settings.operating.device_timeout))
         .transpose()?
         .map(|source| Box::new(source) as Box<dyn source::Source>);
-    let url = match &settings.database {
-        Some(database) => {
-            let password = match (&database.password, &database.password_file) {
-                (Some(password), _) => password.0.clone(),
-                (None, Some(file)) => recorder::read_secret(file)?,
-                (None, None) => unreachable!("the settings need a password for the database"),
-            };
-            Some(database.address(&password)?)
-        }
-        None => None,
-    };
+    let url = settings.database.as_ref().map(settings::DatabaseVariables::resolve_address).transpose()?;
     let store = match url {
         Some(url) => Some(recorder::Store::connect(&url).await.map_err(|e| e.to_string())?),
         None => {
@@ -75,19 +65,12 @@ pub async fn build(settings: settings::Settings) -> Result<Arc<app::AppState>, S
     state.controls = controls;
     state.oidc = oidc;
     state.metrics_token = metrics_token;
-    // the stored values of the settings dialog take precedence over the variables
-    if let (true, Some(store)) = (state.dialog_enabled(), &state.store) {
-        let stored = store.dialog_values().await.map_err(|e| e.to_string())?;
-        // a stored value that no longer fits the variables is left out, so the service still starts
-        let (dialog, dropped) = operating::usable_dialog(&state.settings.variables, stored);
-        for (setting, value, reason) in dropped {
-            tracing::warn!(%setting, %value, %reason, "a stored value of the settings dialog is ignored");
-        }
-        let operating = state.apply_dialog(dialog).map_err(|e| e.0)?;
-        tracing::info!(?operating, "operating settings with the values of the settings dialog");
-    } else if !state.settings.settings_dialog {
-        tracing::info!("SETTINGS_DIALOG is off: only the variables apply");
-    }
+    live_server::operating::initialize_dialog(
+        state.settings.settings_dialog,
+        state.store.as_ref().map(|store| store.dialog_values()),
+        |stored| operating::usable_dialog(&state.settings.variables, stored),
+        |dialog| state.apply_dialog(dialog),
+    ).await?;
     Ok(Arc::new(state))
 }
 

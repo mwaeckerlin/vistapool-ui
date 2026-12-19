@@ -8,7 +8,6 @@ ENV CARGO_BUILD_JOBS=2
 
 FROM tools AS lockfile
 COPY --chown=coder:coder Cargo.toml ./
-COPY --chown=coder:coder vendor vendor
 COPY --chown=coder:coder crates crates
 RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 cargo generate-lockfile
 
@@ -22,22 +21,17 @@ FROM tools AS build
 COPY --chown=coder:coder Cargo.lock ./
 RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 WBG="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)" && test -n "$WBG" && cargo install wasm-bindgen-cli --version "$WBG" --locked --root /home/coder/tools
 COPY --chown=coder:coder Cargo.toml ./
-COPY --chown=coder:coder vendor vendor
 COPY --chown=coder:coder crates crates
 RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 --mount=type=cache,target=/app/target,uid=101,gid=1001 find crates -type f -exec touch {} + && cargo build --locked --release -p frontend --target wasm32-unknown-unknown && /home/coder/tools/bin/wasm-bindgen --target web --no-typescript --out-dir crates/server/web/pkg target/wasm32-unknown-unknown/release/frontend.wasm
 RUN cp crates/frontend/static/* crates/server/web/
-# the stylesheet of ui-kit comes from the same checkout of meiertobler-ui that Cargo.lock names
-RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 KIT="$(cargo metadata --locked --format-version 1 | sed -n 's|.*"manifest_path":"\([^"]*/ui-kit/Cargo.toml\)".*|\1|p')" && test -n "$KIT" && cp "$(dirname "$KIT")/ui-kit.css" crates/server/web/ui-kit.css
 RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 --mount=type=cache,target=/app/target,uid=101,gid=1001 find crates -type f -exec touch {} + && TARGET="$(rustc -vV | sed -n 's/host: //p')" && RUSTFLAGS="-C target-feature=+crt-static" cargo build --locked --release --target "$TARGET" -p vistapool-ui -p vistapool-fake && cp "target/$TARGET/release/vistapool-ui" "target/$TARGET/release/vistapool-fake" /app/
 
 FROM tools AS test
 COPY --chown=coder:coder Cargo.toml Cargo.lock ./
-COPY --chown=coder:coder vendor vendor
 COPY --chown=coder:coder crates crates
 COPY --chown=coder:coder tests/fixtures/status-page.html fixtures/status-page.html
 ENV FIXTURES_DIR=/app/fixtures
 RUN mkdir -p crates/server/web && cp crates/frontend/static/* crates/server/web/
-RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 KIT="$(cargo metadata --locked --format-version 1 | sed -n 's|.*"manifest_path":"\([^"]*/ui-kit/Cargo.toml\)".*|\1|p')" && test -n "$KIT" && cp "$(dirname "$KIT")/ui-kit.css" crates/server/web/ui-kit.css
 RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 --mount=type=cache,target=/app/target,uid=101,gid=1001 find crates -type f -exec touch {} + && cargo check --locked -p frontend --target wasm32-unknown-unknown
 RUN --mount=type=cache,target=/home/coder/.cargo/registry,uid=101,gid=1001 --mount=type=cache,target=/home/coder/.cargo/git,uid=101,gid=1001 --mount=type=cache,target=/app/target,uid=101,gid=1001 find crates -type f -exec touch {} + && cargo test --locked --no-fail-fast -p readings -p i18n -p frontend -p vistapool-fake; first=$?; cargo test --locked --no-fail-fast -p vistapool-ui --lib --bins --test listener; second=$?; cargo test --locked -p vistapool-ui --test store --no-run; third=$?; test "$first" = 0 && test "$second" = 0 && test "$third" = 0
 

@@ -13,7 +13,7 @@ use readings::Kind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use ui_kit::board::{Board, BoardHeading, Card, Row, SeriesOption};
+use ui_kit::board::{Board, BoardHeading, Card, CardTone, Row, SeriesOption, dashboard_pointer_down};
 use ui_kit::charts::{ChartInteraction, Line, Scatter, ScatterSeries, pair, preserve_chart_focus};
 use ui_kit::icons::Icon;
 use ui_kit::labels::LabelInteraction;
@@ -245,6 +245,11 @@ fn cards(saved: &Layout, available: &[Kind], data: Memo<Result<Drawn, Failure>>)
             size: Size::Small,
             view: card_view(kind.key().to_owned(), name.clone(), selected(kind.key(), &series), saved, data),
             symbol: Some(symbol),
+            tone: match kind {
+                Kind::Ph => Some(CardTone::Green),
+                Kind::Orp => Some(CardTone::Orange),
+                _ => None,
+            },
         });
         let key = chart_key(kind);
         cards.push(Card {
@@ -256,7 +261,7 @@ fn cards(saved: &Layout, available: &[Kind], data: Memo<Result<Drawn, Failure>>)
             x_series: None,
             size: Size::Medium,
             view: card_view(key.clone(), name, selected(&key, &series), saved, data),
-            symbol: None,
+            symbol: None, tone: None,
         });
     }
     for (key, series) in &saved.custom {
@@ -272,7 +277,7 @@ fn cards(saved: &Layout, available: &[Kind], data: Memo<Result<Drawn, Failure>>)
             x_series: None,
             size: Size::Medium,
             view: card_view(key.clone(), name, kinds, saved, data),
-            symbol: None,
+            symbol: None, tone: None,
         });
     }
     cards
@@ -461,19 +466,21 @@ pub fn Overview() -> impl IntoView {
     let period = ViewFn::from(move || (move || recording().then(|| period_control(selected_span, select, end_day, shift,
         move || choose_end(current_day.get_untracked()), choose_end, at_latest, custom, choose_custom))).into_any());
     let source = ViewFn::from(move || (move || data.with(|result| result.as_ref().is_ok_and(|drawn| drawn.aggregate)).then(|| view! {
-        <p class="source" data-recorder="active">{move || t("overview.source_aggregate")}</p>
+        <ui_kit::pages::OverviewSource active=true>{move || t("overview.source_aggregate")}</ui_kit::pages::OverviewSource>
     })).into_any());
 
+    let toolbar = NodeRef::new();
+    let pointer_down = dashboard_pointer_down(toolbar, chart_interaction);
     view! {
-        <section class="overview" on:pointerdown=move |event| chart_interaction.pointer_down(event)
-            on:keydown=move |event| chart_interaction.key_down(event)>
-            <BoardHeading title=Signal::derive(|| t("overview.title")) adding=adding period=period source=source />
+        <ui_kit::pages::OverviewFrame on_pointer_down=pointer_down
+            on_key_down=Callback::new(move |event| chart_interaction.key_down(event))>
+            <BoardHeading title=Signal::derive(|| t("overview.title")) adding=adding anchor=toolbar period=period source=source />
             {move || failure.get().map(|f| view! { <ErrorBox failure=f /> })}
             <Show when=move || !answered.get() && failure.get().is_none()>
-                <p class="message info" role="status">{move || t("overview.loading")}</p>
+                <ui_kit::pages::LoadingMessage text=Signal::derive(|| t("overview.loading")) />
             </Show>
             <Board rows=rows cards=all_cards.into() defaults=default_keys adding=adding series=series value_series=series />
-        </section>
+        </ui_kit::pages::OverviewFrame>
     }
 }
 

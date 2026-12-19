@@ -1,3 +1,8 @@
+- 2026-12-19 **0.1.20**
+    - Use the same navigation, components, styles, settings and recorder as the other MRW applications.
+    - Build change-log rows from owned data and check the documentation and sign-in translations against the resolved server crate.
+    - Keep the optional-source error tests when delegating HTTP responses to the shared server crate.
+
 - 2026-12-17 **0.1.19**
     - Use the shared layout that keeps navigation visible while content scrolls.
 

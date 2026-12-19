@@ -224,7 +224,7 @@ Prerequisites: Docker with BuildKit, Node.js with npm, and `npm run setup:browse
 
 The Rust workspace has five crates: `readings` (the values, the parser of the status page and the points of the optional sources, shared by all), `i18n` (the four languages), `server` (the service), `fake` (the test controller: status page, Modbus gateway and cloud) and `frontend` (the Leptos application, compiled to WebAssembly). ARCHITECTURE.md describes the building blocks.
 
-Both applications use the components and stylesheet from the [SmartGuard UI kit](https://github.com/mwaeckerlin/meiertobler-ui). VistaPool's `Cargo.lock` records the source revision used to compile the frontend and copy `ui-kit.css` into the image. `npm run check:frontend` checks that locked frontend for the production WebAssembly target. `npm run lock` refreshes the revision. Changes to a shared layout or widget belong in the UI kit. VistaPool's local stylesheet covers pool-specific content.
+VistaPool uses the components and stylesheet from [`lib-rust`](https://github.com/mwaeckerlin/lib-rust). `Cargo.lock` records the source revision for both the WebAssembly frontend and the embedded `ui-kit.css`. `npm run check:frontend` checks the locked frontend for the production WebAssembly target. Set the library tag in the manifests and run `npm run lock` to update the lockfile.
 
 ## Internals
 

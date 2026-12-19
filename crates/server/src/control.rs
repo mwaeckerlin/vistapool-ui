@@ -107,7 +107,7 @@ fn source_view(state: &AppState, id: &str) -> Value {
     };
     let current = control.current.lock().expect("control lock").clone();
     let writable: Vec<&str> = POINTS.iter().filter(|p| control.source.writes(p)).map(|p| p.key).collect();
-    let error = current.error.as_ref().map(|e| ApiError::source_of(id, e)).map(|api| json!({ "code": api.code, "message": api.message, "params": api.params }));
+    let error = current.error.as_ref().map(|e| crate::error::source_of(id, e)).map(|api| json!({ "code": api.code, "message": api.message, "params": api.params }));
     json!({
         "id": id,
         "enabled": true,
@@ -170,7 +170,7 @@ pub async fn write(
     };
     if let Err(error) = control.source.write(point.key, &value).await {
         crate::live::publish(&state, false, true);
-        return Err(ApiError::source_of(&source, &error));
+        return Err(crate::error::source_of(&source, &error));
     }
     tracing::info!(source = %source, point = point.key, %value, user = active.user.as_deref().unwrap_or("-"), "point written");
     // the read-back repeats until it shows the written value or the confirmation time of the source has passed
@@ -183,7 +183,7 @@ pub async fn write(
                 (reading, None)
             }
             Err(error) => {
-                let api = ApiError::source_of(&source, &error);
+                let api = crate::error::source_of(&source, &error);
                 control.note(unix_now(), Err(error));
                 (None, Some(json!({ "code": api.code, "message": api.message, "params": api.params })))
             }

@@ -2,14 +2,14 @@
 name = "frontend"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license.workspace = true
 
 [dependencies]
 readings.workspace = true
 i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ui-kit = { git = "https://github.com/mwaeckerlin/meiertobler-ui", rev = "f82a85ac64c9edc1892fe47f55547de885d7636b", package = "ui-kit" }
+ui-kit = { package = "mrw-ui", git = "https://github.com/mwaeckerlin/lib-rust.git", tag = "v0.1.9" }
 leptos = { version = "0.8", features = ["csr"] }
 leptos_router = "0.8"
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }

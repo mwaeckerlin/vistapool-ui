@@ -13,8 +13,10 @@ use readings::points::{FILTRATION_MODES, POINTS, Point, PointKind, Refusal, same
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use ui_kit::actions::EditValueButton;
-use ui_kit::editors::{ChoiceField, NumberField, SwitchField, TimeField, ValueCell, WriteEditor};
+use ui_kit::control::{ControlFrame, ControlValueRow, SourceSection};
+use ui_kit::editors::{ChoiceField, NumberField, SwitchField, TimeField, WriteEditor, WriteFlow, write_feedback_needs_dismissal};
+use ui_kit::pages::{LoadingMessage, ValueTable};
+use ui_kit::feedback::{ReadBack, WriteReadBack};
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct SourceView {
@@ -122,8 +124,7 @@ fn i18n_number(text: &str) -> Option<f64> {
 }
 
 /// The field, the button «Speichern» and the popover that confirms, writes and names the outcome.
-#[component]
-fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>, engaged: RwSignal<bool>) -> impl IntoView {
+fn point_editor(source: String, point: &'static Point, current: RwSignal<Value>, engaged: RwSignal<bool>) -> AnyView {
     let draft = RwSignal::new(draft_of(point, &current.get_untracked()));
     Effect::new(move |previous: Option<String>| {
         let value = draft_of(point, &current.get());
@@ -132,31 +133,18 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>, 
         }
         value
     });
-    let pending = RwSignal::new(None::<Value>);
-    let refusal = RwSignal::new(None::<Refusal>);
-    let busy = RwSignal::new(false);
-    let outcome = RwSignal::new(None::<Result<WriteAnswer, Failure>>);
+    let flow = WriteFlow::<Refusal, Result<WriteAnswer, Failure>>::default();
+    let refusal = flow.refusal;
+    let outcome = flow.outcome;
     let unchanged = Signal::derive(move || same_value(point, &value_of(point, &draft.get()), &current.get()));
     let save = Callback::new(move |_: ()| {
-        outcome.set(None);
-        match validate(point, &value_of(point, &draft.get_untracked())) {
-            Ok(valid) => {
-                refusal.set(None);
-                pending.set(Some(valid));
-            }
-            Err(r) => {
-                pending.set(None);
-                refusal.set(Some(r));
-            }
-        }
+        flow.prepare(|| validate(point, &value_of(point, &draft.get_untracked())));
     });
     // a stored value keeps the closure `Copy`, as the popover draws its buttons anew
     let target = StoredValue::new(source.clone());
     let confirm = Callback::new(move |_: ()| {
-        let Some(value) = pending.get_untracked() else { return };
+        let Some(value) = flow.begin() else { return };
         let submitted = draft.get_untracked();
-        pending.set(None);
-        busy.set(true);
         let path = format!("/api/sources/{}/points/{}", target.get_value(), point.key);
         spawn_local(async move {
             let result = post::<WriteAnswer>(&path, &json!({ "value": value })).await;
@@ -168,8 +156,7 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>, 
                     }
                 }
             }
-            let _ = outcome.try_set(Some(result));
-            let _ = busy.try_set(false);
+            flow.finish(result);
         });
     });
     let field_id = format!("edit-{source}-{}", point.key);
@@ -205,53 +192,36 @@ fn PointEditor(source: String, point: &'static Point, current: RwSignal<Value>, 
     let outcome_view = move |result: Result<WriteAnswer, Failure>| match result {
         Ok(answer) => {
             let shown = answer.reading.as_ref().map(|v| point_text(point, v)).unwrap_or_default();
-            let (class, text) = match (answer.outcome.as_str(), &answer.readback_error) {
-                ("confirmed", _) => ("message success", tf("edit.confirmed", &[("value", shown)])),
-                ("differs", _) => ("message warning", tf("edit.differs", &[("value", shown)])),
-                (_, Some(error)) => ("message warning", tf("edit.readback_failed", &[("reason", failure_text(&Failure::from(error.clone())))])),
-                _ => ("message warning", t("edit.readback_failed_plain")),
+            let readback = match (answer.outcome.as_str(), &answer.readback_error) {
+                ("confirmed", _) => ReadBack::Confirmed(shown),
+                ("differs", _) => ReadBack::Differs(shown),
+                (_, error) => ReadBack::Failed(error.as_ref().map(|error| failure_text(&Failure::from(error.clone())))),
             };
-            let missing = answer.change_log_failed.then(|| view! { <p class="message warning" role="status">{t("edit.change_log_failed")}</p> });
-            view! { <p class=class role="status">{text}</p> {missing} }.into_any()
+            let audit = answer.change_log_failed.then(|| t("edit.change_log_failed"));
+            view! { <WriteReadBack result=readback audit=audit /> }.into_any()
         }
         Err(failure) => view! { <ErrorBox failure=failure /> }.into_any(),
     };
-    let question = Signal::derive(move || pending.get().map(|value| {
-        tf("edit.confirm_question", &[
-            ("name", label.get()),
-            ("from", point_text(point, &current.get())),
-            ("to", point_text(point, &value)),
-        ])
-    }));
-    let feedback_visible = Signal::derive(move || refusal.with(Option::is_some) || outcome.with(Option::is_some));
-    let explicit_dismiss = Signal::derive(move || refusal.with(Option::is_some) || outcome.with(|result| match result {
-        Some(Err(_)) => true,
-        Some(Ok(answer)) => answer.outcome != "confirmed" || answer.reading.is_none() || answer.change_log_failed,
-        None => false,
-    }));
-    let dismiss_feedback = Callback::new(move |_: ()| {
-        refusal.set(None);
-        outcome.set(None);
+    let question = flow.question(label, move || point_text(point, &current.get()), move |value| point_text(point, value));
+    let explicit_dismiss = write_feedback_needs_dismissal(refusal, outcome, |result| match result {
+        Err(_) => true,
+        Ok(answer) => answer.outcome != "confirmed" || answer.reading.is_none() || answer.change_log_failed,
     });
     view! {
         <WriteEditor
-            field_id=field_id label=label question=question busy=busy.into() unchanged=unchanged
-            feedback_visible=feedback_visible explicit_dismiss=explicit_dismiss engaged=Some(engaged)
-            on_save=save on_confirm=confirm on_cancel=Callback::new(move |_: ()| pending.set(None))
-            on_dismiss_feedback=dismiss_feedback
-            feedback=ViewFn::from(move || view! {
-                {move || refusal.get().map(|r| view! { <p class="message error" role="alert">{refusal_text(&r)}</p> })}
-                {move || outcome.get().map(outcome_view)}
-            })
+            field_id=field_id label=label question=question busy=flow.busy.into() unchanged=unchanged
+            feedback_visible=flow.feedback_visible() explicit_dismiss=explicit_dismiss engaged=Some(engaged)
+            on_save=save on_confirm=confirm on_cancel=Callback::new(move |_: ()| flow.cancel())
+            on_dismiss_feedback=Callback::new(move |_: ()| flow.dismiss())
+            feedback=flow.feedback(refusal_text, outcome_view)
         >
             {control}
         </WriteEditor>
-    }
+    }.into_any()
 }
 
 /// The values of one source that is on, a row per point it gives.
-#[component]
-fn SourceTable(id: String, source: Memo<Option<SourceView>>) -> impl IntoView {
+fn source_table(id: String, source: Memo<Option<SourceView>>) -> impl IntoView {
     let rows = move || source.with(|source| {
         let Some(source) = source.as_ref() else { return Vec::new() };
         let Some(values) = source.values.as_ref() else { return Vec::new() };
@@ -261,60 +231,25 @@ fn SourceTable(id: String, source: Memo<Option<SourceView>>) -> impl IntoView {
         }).collect::<Vec<_>>()
     });
     let row = move |(point, editable): (&'static Point, bool)| {
-            let id = id.clone();
-            let label_key = point_label_key(&id, point.key);
-            let label_source = StoredValue::new(id.clone());
-            let label = Signal::derive(move || source_point_name(&label_source.get_value(), point.key));
-            let value = Memo::new(move |_| source.with(|snapshot| snapshot.as_ref()?.values.as_ref()?.get(point.key).cloned()).unwrap_or(Value::Null));
-            let current = RwSignal::new(value.get_untracked());
-            let editing = RwSignal::new(false);
-            let engaged = RwSignal::new(false);
-            let edit = Callback::new(move |_: ()| {
-                if !(editing.get_untracked() && engaged.get_untracked()) {
-                    editing.update(|open| *open = !*open);
-                }
-            });
-            Effect::new(move |_| {
-                let next = value.get();
-                if current.get_untracked() != next {
-                    current.set(next);
-                }
-            });
-            view! {
-                <tr data-point=point.key>
-                    <th scope="row"><ui_kit::board::EditableLabel value=label label_key=label_key /></th>
-                    <ValueCell
-                        value=ViewFn::from(move || view! { <span class="text">{move || point_text(point, &current.get())}</span> })
-                        actions=ViewFn::from(move || editable.then(|| view! {
-                            <span class="row-actions">
-                                <EditValueButton name=label
-                                    expanded=editing.into() on_click=edit />
-                            </span>
-                        }))
-                        editor=ViewFn::from(move || {
-                            let id = id.clone();
-                            view! {
-                                <Show when=move || editing.get()>
-                                    <PointEditor source=id.clone() point=point current=current engaged=engaged />
-                                </Show>
-                            }
-                        })
-                    />
-                </tr>
+        let label_key = point_label_key(&id, point.key);
+        let source_name = StoredValue::new(id.clone());
+        let label = Signal::derive(move || source_point_name(&source_name.get_value(), point.key));
+        let value = Memo::new(move |_| source.with(|snapshot| snapshot.as_ref()?.values.as_ref()?.get(point.key).cloned()).unwrap_or(Value::Null));
+        let current = RwSignal::new(value.get_untracked());
+        Effect::new(move |_| {
+            let next = value.get();
+            if current.get_untracked() != next {
+                current.set(next);
             }
+        });
+        let text = Signal::derive(move || point_text(point, &current.get()));
+        let edit_value = editable.then(|| Callback::new(move |engaged| point_editor(source_name.get_value(), point, current, engaged)));
+        view! { <ControlValueRow point=point.key label_key=label_key label=label text=text edit_value=edit_value /> }
     };
     view! {
-        <div class="scroll" hidden=move || rows().is_empty()>
-            <table class="points">
-                <thead>
-                    <tr>
-                        <th scope="col">{move || t("control.point")}</th>
-                        <th scope="col">{move || t("control.value")}</th>
-                    </tr>
-                </thead>
-                <tbody><For each=rows key=|(point, editable)| (point.key, *editable) children=row /></tbody>
-            </table>
-        </div>
+        <ValueTable columns=vec!["control.point", "control.value"] hidden=Signal::derive(move || rows().is_empty())>
+            <For each=rows key=|(point, editable)| (point.key, *editable) children=row />
+        </ValueTable>
     }
 }
 
@@ -324,27 +259,18 @@ pub fn ControlPage() -> impl IntoView {
     let sources = last_sources(answer);
     let ids = Memo::new(move |_| sources.with(|sources| sources.iter().filter(|source| source.enabled).map(|source| source.id.clone()).collect::<Vec<_>>()));
     let source_panel = move |id: String| {
-        let heading = format!("source-{id}");
-        let labelled_by = heading.clone();
-        let name = id.clone();
+        let name = StoredValue::new(id.clone());
         let source = source_snapshot(id.clone(), sources);
-        let table_id = id.clone();
+        let title = Signal::derive(move || source_name(&name.get_value()));
+        let status = Signal::derive(move || source.with(|snapshot| snapshot.as_ref().map(source_state)));
         view! {
-            <section class="source" data-source=id aria-labelledby=labelled_by>
-                <h2 id=heading>{move || source_name(&name)}</h2>
-                {move || source.get().map(|snapshot| {
-                    let (state, text) = source_state(&snapshot);
-                    view! { <p class=format!("message {state}") data-source-state=state hidden=state == "success">{text}</p> }
-                })}
-                <SourceTable id=table_id source=source />
-            </section>
+            <SourceSection id=id title=title status=status>{source_table(name.get_value(), source)}</SourceSection>
         }
     };
     view! {
-        <section class="control-page">
-            <h1>{move || t("control.title")}</h1>
+        <ControlFrame heading=Signal::derive(|| t("control.title"))>
             {move || match answer.get() {
-                None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
+                None => view! { <LoadingMessage text=Signal::derive(|| t("value.loading")) /> }.into_any(),
                 Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
                 Some(Ok(current)) if !current.sources.iter().any(|source| source.enabled) => view! {
                     <Redirect path="/system" options=NavigateOptions { replace: true, ..Default::default() } />
@@ -352,6 +278,6 @@ pub fn ControlPage() -> impl IntoView {
                 Some(Ok(_)) => ().into_any(),
             }}
             <For each=move || ids.get() key=|id| id.clone() children=source_panel />
-        </section>
+        </ControlFrame>
     }
 }

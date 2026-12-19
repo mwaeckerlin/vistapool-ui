@@ -191,73 +191,29 @@ test('F3 F16 a chart of a card shows its readings and its values as a table', as
   await expect(options.locator('[data-chart-table-content]')).toBeHidden()
 })
 
-// The shared elements keep their computed styles with or without the VistaPool stylesheet.
-const SHARED = ['.app-layout', '.app-main', 'header.top', 'header.top .brand',
-  'header.top nav.tabs a[aria-current="page"]', 'header.top button.status', 'header.top .account-button',
-  '.account-panel', '.account-panel .account-name', '.account-panel .menu-actions a', '.account-panel .menu-actions svg.icon',
-  '.overview > .page-head', '.overview .period-control', '.overview .period-control .period-date',
-  '.dashboard-card[data-card="chart:temperature"]', '.dashboard-card[data-card="chart:temperature"] .card-title',
-  '.dashboard-card[data-card="chart:temperature"] button.chart-menu-button', '.dashboard-card[data-card="chart:temperature"] .chart-ends',
-  '.dashboard-card[data-card="orp"] .reading-card button.help', '.dashboard-card[data-card="orp"] .reading-primary > .value']
-const PROPERTIES = ['font-family', 'font-size', 'font-weight', 'line-height', 'color', 'background-color', 'border-top-width', 'border-top-style', 'border-top-color',
-  'border-top-left-radius', 'padding-top', 'padding-left', 'box-shadow', 'text-transform', 'letter-spacing',
-  'display', 'position', 'gap', 'align-items', 'overflow-y']
-
-async function styles (page: Page): Promise<Record<string, Record<string, string>>> {
-  return page.evaluate(([selectors, properties]) => Object.fromEntries(selectors.map((selector) => {
-    const element = document.querySelector(selector)
-    if (!element) return [selector, { missing: 'true' }]
-    const style = getComputedStyle(element)
-    return [selector, Object.fromEntries(properties.map((p) => [p, style.getPropertyValue(p)]))]
-  })), [SHARED, PROPERTIES] as const)
-}
-
-async function applicationStyle (page: Page, on: boolean): Promise<void> {
-  await page.evaluate((enabled) => {
-    for (const sheet of document.styleSheets) {
-      if (!sheet.href || !new URL(sheet.href).pathname.endsWith('/ui-kit.css')) sheet.disabled = !enabled
-    }
-    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  }, on)
-}
-
-test('F19 the shared elements look as ui-kit draws them, in Chromium and in Firefox', async ({ page }) => {
+test('F19 the interface loads and applies the shared stylesheet', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  // ui-kit.css fades the colours of a button within 150ms, and with reduced motion at once: the
-  // status button changes its state after the start, so a reading during the fade would compare
-  // two steps of it
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await overview(page, 'mariadb')
-  await expect(page.locator('link[rel="stylesheet"][href="ui-kit.css"]')).toHaveCount(1)
-  const kit = await page.request.get(`${base('mariadb')}/ui-kit.css`)
+  await expect(page.locator('link[rel="stylesheet"]')).toHaveAttribute('href', 'ui-kit.css')
+  const kit = await page.request.get(new URL('ui-kit.css', page.url()).href)
   expect(kit.status()).toBe(200)
   expect(kit.headers()['content-type']).toContain('text/css')
+  const sheets = await page.evaluate(() => Array.from(document.styleSheets, (sheet) => sheet.href))
+  expect(sheets).toEqual([new URL('ui-kit.css', page.url()).href])
+
   const header = page.locator('header.top')
-  const status = header.locator('button.status')
-  await expect(status).toHaveAttribute('data-state', 'ok')
-  await expect(page.locator('.overview .period-control .period-date')).toBeVisible()
-  await expect(tile(page, 'orp').locator('.reading-primary > .value')).toBeVisible()
-  await expect(await openAccount(page)).toBeVisible()
-  // Keep the rendering layer fixed when a stylesheet is toggled.
-  await page.evaluate(() => {
-    document.documentElement.style.overflow = 'hidden'
-    document.querySelector<HTMLElement>('header.top')?.style.setProperty('will-change', 'transform')
-  })
-  const box = async (): Promise<string> => JSON.stringify({ box: await header.boundingBox(), layout: await header.getAttribute('data-layout') })
-  const withApplication = await styles(page)
-  const boxWith = await box()
-  const pictureWith = await header.screenshot({ animations: 'disabled', caret: 'hide' })
-  await applicationStyle(page, false)
-  const kitOnly = await styles(page)
-  const boxKit = await box()
-  const pictureKit = await header.screenshot({ animations: 'disabled', caret: 'hide' })
-  await applicationStyle(page, true)
-  for (const selector of SHARED) expect(withApplication[selector], selector).toEqual(kitOnly[selector])
-  for (const selector of SHARED) expect(withApplication[selector].missing, selector).toBeUndefined()
-  expect(boxWith, 'the header has the same place, size and layout without the stylesheet of the application').toBe(boxKit)
-  if (!pictureWith.equals(pictureKit)) {
-    await test.info().attach('header with the stylesheet of the application', { body: pictureWith, contentType: 'image/png' })
-    await test.info().attach('header with ui-kit.css alone', { body: pictureKit, contentType: 'image/png' })
-  }
-  expect(pictureWith.equals(pictureKit), 'the header looks the same without the stylesheet of the application').toBe(true)
+  await expect(header.locator('button.status')).toHaveAttribute('data-state', 'ok')
+  await expect(header).toHaveCSS('display', 'flex')
+  await expect(header.locator('nav.tabs a[aria-current="page"]')).toHaveCSS('font-weight', '600')
+  await expect(page.locator('.app-layout')).toHaveCSS('position', 'fixed')
+  await expect(page.locator('.app-main')).toHaveCSS('overflow-y', 'auto')
+  const period = page.locator('.overview .period-control .period-date')
+  await expect(period).toBeVisible()
+  await expect(period).toHaveCSS('font-variant-numeric', 'tabular-nums')
+  const reading = tile(page, 'orp')
+  await expect(reading.locator('.reading-primary > .value')).toBeVisible()
+  await expect(reading.locator('button.help')).toBeVisible()
+  await expect(card(page, 'chart:temperature').locator('button.chart-menu-button')).toBeVisible()
+  await expect(await openAccount(page)).toHaveCSS('display', 'grid')
 })

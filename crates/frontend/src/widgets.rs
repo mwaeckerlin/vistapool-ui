@@ -5,6 +5,7 @@ use crate::format::failure_text;
 use crate::state::{Failure, t, url};
 use leptos::prelude::*;
 use std::sync::Arc;
+use ui_kit::feedback::{HelpLink, HelpTarget};
 use ui_kit::view::{Level, level};
 
 /// A failed call: the sentence for the user, the technical detail below it.
@@ -20,12 +21,8 @@ pub fn ErrorBox(failure: Failure) -> impl IntoView {
 /// The caption and the route of a page a help text names with `[[page:<name>]]` (`i18n::HELP_PAGES`).
 fn help_page(name: &str) -> (&'static str, &'static str) {
     match name {
-        "changes" => ("nav.changes", "changes"),
         "control" => ("nav.control", "control"),
-        "errors" => ("nav.errors", "errors"),
-        "system" => ("nav.system", "system"),
-        "settings" => ("operating.title", "settings"),
-        _ => ("nav.overview", ""),
+        _ => ui_kit::help::device_help_page(name, "settings"),
     }
 }
 
@@ -33,14 +30,19 @@ fn help_page(name: &str) -> (&'static str, &'static str) {
 /// link closes the help.
 struct Links;
 
+pub fn page_help_links() -> Arc<dyn ui_kit::help::HelpLinks> {
+    Arc::new(Links)
+}
+
 impl ui_kit::help::HelpLinks for Links {
     fn link(&self, kind: &str, value: &str, close: Callback<()>) -> Option<AnyView> {
         if kind != "page" || !i18n::HELP_PAGES.contains(&value) {
             return None;
         }
         let (label, path) = help_page(value);
-        let name = value.to_owned();
-        Some(view! { <a href=url(path) data-page=name on:click=move |_| close.run(())>{t(label)}</a> }.into_any())
+        Some(view! {
+            <HelpLink href=url(path) target=HelpTarget::Page(value.to_owned()) on_follow=Callback::new(move |_| close.run(()))>{t(label)}</HelpLink>
+        }.into_any())
     }
 }
 
@@ -51,6 +53,6 @@ impl ui_kit::help::HelpLinks for Links {
 pub fn Help(text_key: String, name: Signal<String>, #[prop(optional_no_strip)] caption: Option<ui_kit::help::HelpCaption>) -> impl IntoView {
     let text = Signal::derive(move || t(&text_key));
     let brief = Signal::derive(move || level() == Level::Beginner);
-    let links: Arc<dyn ui_kit::help::HelpLinks> = Arc::new(Links);
+    let links = page_help_links();
     view! { <ui_kit::help::Help name=name text=text links=links brief=brief caption=caption /> }
 }

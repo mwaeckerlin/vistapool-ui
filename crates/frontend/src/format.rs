@@ -42,41 +42,19 @@ pub fn tile_text(kind: Kind, reading: Option<&Reading>) -> (String, Option<Strin
 
 /// The sentence for the user about a failed call or a failed read of the controller.
 pub fn failure_text(failure: &Failure) -> String {
-    let params = failure.params();
-    let param = |name: &str| {
-        params
-            .get(name)
-            .map(|v| match (v.as_str(), v.as_f64()) {
-                (Some(text), _) => text.to_owned(),
-                (None, Some(n)) => number(n, if n.fract() == 0.0 { 0 } else { 1 }),
-                (None, None) => v.to_string(),
-            })
-            .unwrap_or_default()
-    };
-    let code = failure.code();
-    let key = format!("error.{code}");
-    if !i18n::table(lang()).contains_key(&key) {
-        return tf("error.unknown", &[("code", code)]);
-    }
-    let setting = param("setting");
-    let mut args = vec![
-        ("status", param("status")),
-        ("seconds", param("seconds")),
-        ("detail", param("detail")),
-        ("min", param("min")),
-        ("max", param("max")),
-        ("value", param("value")),
-        // an operating setting is named by its label in the settings dialog
-        ("setting", if setting.is_empty() { setting } else { t(&format!("operating.{setting}")) }),
-        ("source", { let source = param("source"); if source.is_empty() { source } else { source_name(&source) } }),
-        ("point", { let point = param("point"); if point.is_empty() { point } else { source_point_name(&param("source"), &point) } }),
-    ];
-    // a refused value names its reason, with the bound it misses
-    if code == "validation" {
-        let reason = tf(&format!("refusal.{}", param("reason")), &[("min", param("min")), ("max", param("max"))]);
-        args.push(("reason", reason));
-    }
-    tf(&key, &args)
+    ui_kit::request::failure_text(
+        failure,
+        |key| i18n::table(lang()).contains_key(key),
+        |_, text| text.to_owned(),
+        |param| {
+            let source = param("source");
+            let point = param("point");
+            let label = if point.is_empty() { point } else { source_point_name(&source, &point) };
+            let source = if source.is_empty() { source } else { source_name(&source) };
+            vec![("source", source), ("point", label)]
+        },
+        |param| tf(&format!("refusal.{}", param("reason")), &[("min", param("min")), ("max", param("max"))]),
+    )
 }
 
 /// The name of a point of the optional sources.

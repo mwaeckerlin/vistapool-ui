@@ -6,29 +6,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::json;
 use std::collections::BTreeMap;
-use ui_kit::operating::{Drafts, OperatingField, OperatingFieldRow, SettingsForm, acknowledge_drafts, drafts_of, operating_changes};
+use ui_kit::operating::{Drafts, OperatingFields, SettingsDraft, SettingsForm, SettingsFrame, acknowledge_drafts, drafts_of, operating_changes};
+use ui_kit::pages::LoadingMessage;
 pub use ui_kit::operating::OperatingAnswer;
-
-#[component]
-fn FieldRow(
-    field: OperatingField,
-    operating: RwSignal<Option<OperatingAnswer>>,
-    editable: bool,
-    drafts: RwSignal<Drafts>,
-    errors: RwSignal<BTreeMap<String, Failure>>,
-) -> impl IntoView {
-    let name = StoredValue::new(field.name.clone());
-    let initial = field.clone();
-    let applied = Signal::derive(move || operating.with(|answer| answer.as_ref()
-        .and_then(|answer| answer.fields.iter().find(|field| field.name == initial.name)).cloned().unwrap_or_else(|| initial.clone())));
-    let invalid = Signal::derive(move || errors.with(|errors| errors.contains_key(&name.get_value())));
-    let error = ViewFn::from(move || (move || errors.with(|errors| errors.get(&name.get_value()).cloned())
-        .map(|failure| view! { <ErrorBox failure=failure /> })).into_any());
-    let help = Callback::new(|(text_key, label, caption)| view! {
-        <Help text_key=text_key name=label caption=Some(caption) />
-    }.into_any());
-    view! { <OperatingFieldRow name=field.name applied=applied editable=editable drafts=drafts invalid=invalid help=help error=error /> }
-}
 
 /// The groups of the settings page with the variables of their fields, in the order of the page.
 const GROUPS: [(&str, &[&str]); 5] = [
@@ -38,21 +18,6 @@ const GROUPS: [(&str, &[&str]); 5] = [
     ("operating.group_device", &["VISTAPOOL_TIMEOUT"]),
     ("operating.group_sessions", &["SESSION_IDLE_TIMEOUT", "SESSION_MAX_AGE"]),
 ];
-
-/// The fields of the service in their groups; a field of no group stands in a last group of its
-/// own, so a setting the service adds is never left out. Empty groups are dropped.
-fn grouped(mut rest: Vec<OperatingField>) -> Vec<(&'static str, Vec<OperatingField>)> {
-    let mut groups: Vec<(&'static str, Vec<OperatingField>)> = GROUPS
-        .iter()
-        .map(|(key, names)| {
-            let members = names.iter().filter_map(|name| rest.iter().position(|f| f.name == *name).map(|i| rest.remove(i))).collect();
-            (*key, members)
-        })
-        .collect();
-    groups.push(("operating.group_other", rest));
-    groups.retain(|(_, members)| !members.is_empty());
-    groups
-}
 
 #[component]
 pub fn OperatingPage() -> impl IntoView {
@@ -126,47 +91,25 @@ pub fn OperatingPage() -> impl IntoView {
         });
     };
 
+    let applied = Callback::new(move |name: String| operating.with(|answer| answer.as_ref()
+        .and_then(|answer| answer.fields.iter().find(|field| field.name == name)).cloned()));
+    let help = Callback::new(|(text_key, label, caption)| view! {
+        <Help text_key=text_key name=label caption=Some(caption) />
+    }.into_any());
+    let show_error = Callback::new(|failure| view! { <ErrorBox failure=failure /> }.into_any());
     let body = move || match initial.get() {
-        None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
+        None => view! { <LoadingMessage text=Signal::derive(|| t("value.loading")) /> }.into_any(),
         Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
-        Some(Ok(a)) => {
-            let note = match (&a.reason, a.may_configure) {
-                (Some(reason), _) => Some(view! { <p class="message info" data-operating="off" data-reason=reason.clone()>{t(&format!("operating.off_{reason}"))}</p> }.into_any()),
-                (None, false) => Some(view! { <p class="message info" data-operating="read_only" data-reason="forbidden">{t("operating.forbidden")}</p> }.into_any()),
-                (None, true) => None,
-            };
-            let editable = a.enabled && a.may_configure;
-            // with the dialog off, its fields are hidden and only the variables apply
-            let fields = a.enabled.then(|| {
-                grouped(a.fields.clone())
-                    .into_iter()
-                    .map(|(key, members)| {
-                        let heading = format!("operating-{}", key.trim_start_matches("operating."));
-                        view! {
-                            <section class="operating-group" aria-labelledby=heading.clone()>
-                                <h2 id=heading.clone()>{t(key)}</h2>
-                                <div class="operating-fields">{members.into_iter().map(|field| view! { <FieldRow field=field editable=editable operating=operating drafts=drafts errors=errors /> }).collect_view()}</div>
-                            </section>
-                        }
-                    })
-                    .collect_view()
-            });
-            view! {
-                {note}
-                <div class="operating" data-operating=if a.enabled { "on" } else { "off" }>{fields}</div>
-            }
-            .into_any()
-        }
+        Some(Ok(answer)) => view! {
+            <OperatingFields answer=answer groups=&GROUPS applied=applied drafts=drafts errors=errors help=help show_error=show_error />
+        }.into_any(),
     };
     view! {
-        <section class="operating-page">
-            <h1>{move || t("operating.title")}</h1>
+        <SettingsFrame>
             <SettingsForm dirty=dirty saved=saved.into() on_edit=Callback::new(edited)
                 on_save=Callback::new(move |()| save())>
-                <fieldset class="settings-draft">
-                    <div class="service-settings">{body}</div>
-                </fieldset>
+                <SettingsDraft service=ViewFn::from(move || view! { {body} }) />
             </SettingsForm>
-        </section>
+        </SettingsFrame>
     }
 }

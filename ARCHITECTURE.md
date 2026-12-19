@@ -93,13 +93,14 @@ package "Sugar Valley / Hayward" {
 package "Waveshare" {
   component "RS485 gateway" as gateway
 }
-package "meiertobler-ui" {
-  component "ui-kit" as kit
+package "lib-rust" {
+  component "mrw-ui, mrw-assets and mrw-web" as kit
 }
 frontend -down-> i18n
 frontend -down-> readings
-frontend -up-> kit : components, ui-kit.css
-server -down-> readings : parse status page, points, hold rules
+frontend -up-> kit : components
+server -up-> kit : startup, CSS, events
+server -down-> readings : status page and points
 fake .up.> readings : serves the stored page
 server -down-> module : Source: LocalPage
 server -down-> gateway : ControlSource: ModbusSource
@@ -116,7 +117,7 @@ frontend -[hidden]right-> server
 | `i18n` | The texts in German, French, Italian and English, the texts of ui-kit (`ui.*`) among them, and number formats. |
 | `server` | `settings` (environment), `operating` (settings dialog), `source` (`Source`, `LocalPage`), `control` (`ControlSource`, read state, write with read-back), `modbus` (Modbus TCP client and register map), `cloud` (Firebase login, Firestore documents, commands), `recorder` (reads, store, maintenance), `app` (HTTP API, sessions, assets), `oidc`, `metrics`, `session`, `error`. |
 | `frontend` | The pages: overview, control, changes, errors, system, settings, login. `status` reads the state of the controller for the header and the cards, `userview` keeps the level and the arrangement in the browser, `overview` gives the board its cards and charts. |
-| `ui-kit` | The library of meiertobler-ui, a git dependency: header, levels, board, charts, help, popovers, fields, number and date formats, and `ui-kit.css`. vistapool-ui changes nothing in it. |
+| `lib-rust` | Browser components in `mrw-ui`, CSS in `mrw-assets` and the startup page and WebSocket functions in `mrw-web`. |
 | `fake` | The test controller: the stored status page and its variants, a Modbus TCP gateway with the register map, a cloud with login, documents and commands; each logs what it receives. |
 
 ## 6. Runtime View
@@ -215,7 +216,7 @@ The service answers below `BASE_PATH`; the page carries it in its `<base>` eleme
 
 ### 8.5 Design
 
-The page links `ui-kit.css` first, the stylesheet of ui-kit with its palette layer, role layer, light and dark theme and every shared component, then `style.css` with the rules of the pages of vistapool-ui. The page layout, the panel of a card and the card of a current value follow the page rules of meiertobler-ui, which ui-kit.css does not carry; the rest of `style.css` lays out the tables, the editors of the points, the settings and the head of the overview. A test reads the computed style of the shared elements with and without `style.css` and expects no difference.
+The startup page links `ui-kit.css` from `mrw-assets`. It contains the palette and role tokens, light and dark themes, page layout and component styles. The browser test checks that the page loads that stylesheet and applies its layout rules.
 
 ## 9. Architecture Decisions
 
@@ -249,7 +250,7 @@ Only the recorder task reads the controller. The pages and the metrics show its 
 
 ### 9.6 Components from ui-kit
 
-The frontend takes every component ui-kit offers instead of its own: the header, the levels, the board, the charts, the help, the popovers, the fields and the formats. `crates/frontend/Cargo.toml` names ui-kit by the repository of meiertobler-ui without a revision, as every dependency of the project follows its newest version; `Cargo.lock` records the commit a build uses. The image build reads the path of that commit from `cargo metadata` and copies its `ui-kit.css` beside the page, so the stylesheet and the components always come from the same commit. A case ui-kit does not cover goes to meiertobler-ui as a request, and the frontend uses the nearest component until then (`TODO.md`).
+The frontend uses `mrw-ui` for the header, levels, board, charts, help, popovers, fields and formats. The service embeds `ui-kit.css` through `mrw-web::startup`. Cargo resolves both from the same `lib-rust` tag and records the revision in `Cargo.lock`.
 
 The level and the arrangement of the board stay in the browser (`userview.rs`, FEATURES.md A11): ui-kit stores them through the functions the frontend installs, here `localStorage` under the base path and the user. The state of the controller is read once for the whole interface (`status.rs`) and feeds the header, the cards and the device line of the overview.
 
@@ -278,11 +279,7 @@ Neither the gateway nor the cloud existed at the time of writing; both sources w
 
 ### 11.4 Vendored dependency
 
-`vendor/paste` replaces the unmaintained `paste` crate (SECURITY-WORKAROUNDS.md).
-
-### 11.5 Gaps of ui-kit
-
-ui-kit was built for meiertobler-ui. Where it lacks a case vistapool-ui needs, the frontend uses the nearest component, and `TODO.md` names each gap with the request to meiertobler-ui: the decimals of a chart line, an optional sign-out and the brand symbol of the header, a period chooser, a time-of-day field, a note visible on a chart card, the page rules vistapool-ui copies, and the parts of its view model and dependencies that only meiertobler-ui uses.
+`lib-rust` supplies the replacement for `paste` ([SECURITY-WORKAROUNDS.md](SECURITY-WORKAROUNDS.md)).
 
 ## 12. Glossary
 
@@ -302,7 +299,7 @@ ui-kit was built for meiertobler-ui. Where it lacks a case vistapool-ui needs, t
 | Point | A value of the controller an optional source reads, and where it is no measurement writes: `ph_high`, `light`. |
 | Gateway | The RS485-to-TCP converter on the controller's bus that speaks Modbus TCP. |
 | Unit id | The Modbus address of the controller behind the gateway. |
-| ui-kit | The component library and stylesheet of meiertobler-ui that the frontend uses. |
+| ui-kit | The Cargo alias for `mrw-ui`, the browser component crate in `lib-rust`. |
 | Level | «Einsteiger», «Standard» or «Profi»: decides the cards of a new arrangement, the length of a help and the pages of the header. |
 | Board | The cards of the overview, which the user adds, removes, edits and moves. |
 | EEPROM save | The write of 1 to register 0x02F0, which keeps a changed setting over a power cut. |

@@ -1,3 +1,4 @@
+use live_server::shutdown;
 use std::net::SocketAddr;
 use vistapool_ui::settings::{LISTEN_PORT, Settings, loggable_url};
 use vistapool_ui::{app, build, metrics, spawn_background};
@@ -38,7 +39,8 @@ async fn main() {
         tracing::info!("the metrics are served at http://{address}/metrics");
         let router = metrics::router(state.clone());
         tokio::spawn(async move {
-            if let Err(error) = axum::serve(listener, router).with_graceful_shutdown(shutdown()).await {
+            let shutdown = shutdown::signal().expect("shutdown signal handlers");
+            if let Err(error) = axum::serve(listener, router).with_graceful_shutdown(shutdown).await {
                 eprintln!("the metrics listener stopped: {error}");
                 std::process::exit(1);
             }
@@ -52,16 +54,9 @@ async fn main() {
         }
     };
     let service = app::router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    if let Err(error) = axum::serve(listener, service).with_graceful_shutdown(shutdown()).await {
+    let shutdown = shutdown::signal().expect("shutdown signal handlers");
+    if let Err(error) = axum::serve(listener, service).with_graceful_shutdown(shutdown).await {
         eprintln!("vistapool-ui stopped: {error}");
         std::process::exit(1);
-    }
-}
-
-async fn shutdown() {
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = terminate.recv() => {}
     }
 }

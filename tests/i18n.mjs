@@ -2,6 +2,7 @@
 // every language; the key sets of all files are equal.
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+import { webSource } from './web-source.mjs'
 
 // npm and the runner start every script in the project root
 const root = process.cwd()
@@ -27,8 +28,8 @@ for (const m of backend.matchAll(/forbidden\("([a-z_]+)"/g)) codes.add(m[1])
 for (const m of backend.matchAll(/\("device_[a-z_]+", "(source_[a-z_]+)"\)/g)) codes.add(m[1])
 if (codes.size < 15) problems.push(`only ${codes.size} error codes found in the backend`)
 for (const code of [...codes, 'offline', 'service_unreachable']) if (!(`error.${code}` in de)) problems.push(`error code without text: ${code}`)
-const signIn = [...read('crates/server/src/oidc.rs').matchAll(/=> "(oidc_[a-z_]+)"/g)].map((m) => m[1])
-if (signIn.length < 5) problems.push(`only ${signIn.length} sign-in codes found in oidc.rs`)
+const signIn = [...webSource('oidc.rs').matchAll(/=> "(oidc_[a-z_]+)"/g)].map((m) => m[1])
+if (signIn.length < 5) problems.push(`only ${signIn.length} sign-in codes found in the shared server crate`)
 for (const code of ['no_session', 'session_expired', ...signIn]) if (!(`reason.${code}` in de)) problems.push(`login reason without text: ${code}`)
 // every value, every operating setting and its help, every source
 for (const kind of ['temperature', 'ph', 'orp', 'chlorine', 'conductivity']) {

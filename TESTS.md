@@ -71,7 +71,7 @@ The test `F8 the metrics listener answers …` writes the exposition it scraped 
 - **F17**, **F9** `tests/e2e/startup.spec.ts` holds WebAssembly on a narrow OIDC deep link, then checks the shared startup screen, pool icon and transition to the identity provider. A failed download offers a retry at the original address. With Modbus configured, the first header render shows «Steuerung» as soon as the service provides the current state.
 - **F17**, **F9** `tests/e2e/oidc.spec.ts` › F9 a member of the group Home signs in …: the user in the account button. Both F9 logout tests use «Abmelden» in the account menu.
 - **F18** `tests/e2e/design.spec.ts` › F18 the level sets the cards of the overview, the help and the settings in the menu: the ten cards of «Standard», the four of «Einsteiger», the brief help with «Mehr dazu», «Einstellungen» among the pages at «Profi», the level after a reload
-- **F19** `tests/e2e/design.spec.ts` › F19 the shared elements look as ui-kit draws them, in Chromium and in Firefox. Checks that `ui-kit.css` is served and linked, and that the header, card controls, reading value, reading help and period date keep their computed styles without the VistaPool stylesheet. Compares the header dimensions, layout and screenshot with reduced motion and the same compositing in both captures.
+- **F19** `tests/e2e/design.spec.ts` › F19 the interface loads and applies the shared stylesheet in Chromium and Firefox. Checks that the page loads only `ui-kit.css` and applies the shared layout, navigation, account panel and period styles. It opens the account menu and checks the measurement card and its controls in the rendered page.
 
 ## e2e backend/API
 

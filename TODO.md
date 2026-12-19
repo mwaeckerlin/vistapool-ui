@@ -11,15 +11,12 @@
 - 2026-12-01 ❌ open: the scaling of the redox potential; the status page shows about 7 mV, Tasmota and the Modbus register whole millivolts. A comparison with the display of the controller or the Vistapool app decides whether the page divides by 100 (ARCHITECTURE.md, 11.1).
 - 2026-12-01 ❌ open: the first start against the installed gateway and the real account checks the register map, the unit id and the cloud paths (ARCHITECTURE.md, 11.3).
 
-## Requests to ui-kit (meiertobler-ui, owned by the Codex session)
+## Requests to `lib-rust`
 
 Each gap names the component, the missing case, a proposed interface and why vistapool-ui needs it; until ui-kit has it, vistapool-ui uses the named nearest component.
 
 1. `charts::Line`: the decimals of a line. The crosshair readout, the end value and the table write one decimal, or none for a whole number (`charts.rs`, the value text of a line), so a pH of 7.35 reads 7.4 and an ORP of 7.47 mV reads 7.5 mV. Proposal: `Line.decimals: Option<usize>`, used for the readout, the end value and the table. Until then the cards of the current values show the full value.
-4. `view::Layout`: fields only meiertobler-ui uses (circuits, the PoolControl parts) travel in every stored view of vistapool-ui. Proposal: move them into the application, or into a generic `extra: BTreeMap<String, serde_json::Value>`.
-5. The dependency of ui-kit on the crate `catalogue` of meiertobler-ui: vistapool-ui compiles the catalogue of the heating devices without using it. Proposal: drop the dependency from ui-kit, or put it behind a cargo feature.
 8. `icons::Icon`: specific symbols for pH, redox potential, chlorine and conductivity. The current cards use the shared water symbol and measurement help.
-10. `editors`: a time-of-day field. The filtration timers need one. Proposal: `TimeField { id, label, draft: RwSignal<String>, on_edit }` with `input type="time"`. Until then `control.rs` renders the browser's field and `style.css` sizes it.
 
 ## Inventory after the switch to `ui-kit`
 
@@ -28,7 +25,7 @@ Every element of the inventory below stands in the new interface. What moved:
 - Header: from ui-kit; the title link, the menu button, the five pages, «Abmelden» only with OpenID Connect, plus the state of the controller and the account menu (F17). The language selector moved into the account menu; the login page keeps its own (`#language-select`).
 - Help: the help button and popover of ui-kit; «Mehr dazu» at the level «Einsteiger» (F18).
 - Übersicht: the cards «Aktuelle Werte» and «Verlauf» became the board of ui-kit (F16): a card per value (`.dashboard-card[data-card="<reading>"]` with `.reading-card[data-reading]`, its state, notes and help) and a card per course (`data-card="chart:<reading>"`). The headings «Messwerte» and «Verlauf» name the groups of the add dialog; the board shows no headings, as in meiertobler-ui. The period chooser and the source line stand in the head of the page. «Werte als Tabelle» stands in the menu of a card.
-- Steuerung: the number fields, the mode choice and the switches are the fields of ui-kit; the time fields stay the browser's (request 10).
+- Steuerung: the number fields, mode choice, switches and time fields use the components in `mrw-ui`.
 - Einstellungen: each setting is a form row of ui-kit with its help, source, buttons and messages.
 - Removed texts: `nav.menu`, `nav.label`, `nav.language`, `nav.logout`, `popover.close`, `popover.help_for`, `chart.no_data`, `chart.table`, `chart.time` moved to the keys of ui-kit (`ui.nav.*`, `ui.popover.*`, `ui.chart.*`) with the same texts; `overview.current` («Aktuelle Werte») has no place on the board.
 

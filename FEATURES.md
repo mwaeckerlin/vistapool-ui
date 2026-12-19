@@ -2,7 +2,7 @@
 
 Reader: users, operators and developers of vistapool-ui. The interface reads a Sugar Valley / Hayward VistaPool pool controller over its Wi-Fi module, shows its values and records them in PostgreSQL, MariaDB or MySQL. [TESTS.md](TESTS.md) lists the tests for each feature.
 
-The interface has the style, the design and the mechanisms of meiertobler-ui: sign-in, base path, database, recorder, settings dialog, change log and languages. The header, the levels, the board of the overview, the charts, the help, the fields and the stylesheet are the components of ui-kit, the library of meiertobler-ui, so both interfaces look and work alike (F16 to F19). Its metrics feed Prometheus and a Grafana dashboard.
+The interface has the style, the design and the mechanisms of meiertobler-ui: sign-in, base path, database, recorder, settings dialog, change log and languages. The header, the levels, the board of the overview, the charts, the help, the fields and the stylesheet are the components of `lib-rust`, so both interfaces look and work alike (F16 to F19). Its metrics feed Prometheus and a Grafana dashboard.
 
 ## User story
 

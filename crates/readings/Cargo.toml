@@ -2,8 +2,9 @@
 name = "readings"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license.workspace = true
 
 [dependencies]
+mrw-time = { git = "https://github.com/mwaeckerlin/lib-rust.git", tag = "v0.1.9" }
 serde.workspace = true
 serde_json.workspace = true

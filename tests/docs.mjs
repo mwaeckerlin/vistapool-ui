@@ -3,6 +3,7 @@
 // its review date.
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+import { webSource } from './web-source.mjs'
 
 // npm and the runner start every script in the project root
 const root = process.cwd()
@@ -12,13 +13,14 @@ const problems = []
 const settings = read('crates/server/src/settings.rs')
 const names = new Set([...settings.matchAll(/\bget\("([A-Z][A-Z0-9_]+)"/g)].map((m) => m[1]))
 // the database variables are built from their prefix: MYSQL_PASSWORD from `variable("PASSWORD")`
-for (const prefix of [...settings.matchAll(/\("([A-Z]+)", "(?:mysql|postgres)", "([A-Z_]+)"\)/g)]) {
-  for (const suffix of [...settings.matchAll(/variable\("([A-Z_]+)"\)/g)].map((m) => m[1])) names.add(`${prefix[1]}_${suffix}`)
+const database = webSource('database.rs')
+for (const prefix of [...database.matchAll(/\("([A-Z]+)", "(?:mysql|postgres)", "([A-Z_]+)"\)/g)]) {
+  for (const suffix of [...database.matchAll(/variable\("([A-Z_]+)"\)/g)].map((m) => m[1])) names.add(`${prefix[1]}_${suffix}`)
   names.add(prefix[2])
 }
 // the operating settings of the settings dialog have their variables in operating.rs
 for (const m of read('crates/server/src/operating.rs').matchAll(/Field \{ name: "([A-Z][A-Z0-9_]+)"/g)) names.add(m[1])
-if (names.size < 20) problems.push(`only ${names.size} settings found in settings.rs and operating.rs`)
+if (names.size < 20) problems.push(`only ${names.size} settings found in the app and the shared server crate`)
 const readme = read('README.md')
 const table = readme.split('\n').filter((line) => line.startsWith('| `'))
 for (const name of names) if (!table.some((line) => line.startsWith(`| \`${name}\``))) problems.push(`README configuration table lacks ${name}`)

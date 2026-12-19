@@ -3,6 +3,7 @@
 //! no browser request reads it: the recorder reads it once per interval.
 
 use crate::error::ApiError;
+use live_server::{error::api_not_found, response::{continue_to, health}};
 use crate::oidc::Oidc;
 use crate::operating::Operating;
 use crate::recorder::{RecorderStatus, Store, unix_now};
@@ -14,10 +15,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use live_server::cookies::{http_only, read_all as cookie_value};
+use live_server::response::{ExistingHeaders, SecurityHeaders, live_content_security_policy, revalidating_asset};
 use readings::{Kind, Reading, StatusPage};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::Digest;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -159,17 +161,8 @@ impl AppState {
     }
 
     fn cookie(&self, name: &str, value: &str, same_site: &str, max_age: Option<u64>) -> HeaderValue {
-        let secure = if self.settings.cookie_secure { "; Secure" } else { "" };
-        let age = max_age.map(|a| format!("; Max-Age={a}")).unwrap_or_default();
-        HeaderValue::from_str(&format!("{name}={value}; Path={}; HttpOnly{secure}; SameSite={same_site}{age}", self.settings.base_path)).expect("cookie is ASCII")
+        http_only(name, value, &self.settings.base_path, self.settings.cookie_secure, same_site, max_age.map(i128::from))
     }
-}
-
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|pair| {
-        let (key, value) = pair.trim().split_once('=')?;
-        (key == name).then(|| value.to_owned())
-    })
 }
 
 pub(crate) fn session(state: &AppState, headers: &HeaderMap) -> Result<Active, ApiError> {
@@ -187,6 +180,7 @@ fn lookup_error(lookup: Lookup) -> ApiError {
     match lookup {
         Lookup::Unknown => ApiError::no_session(),
         Lookup::Expired => ApiError::session_expired(),
+        Lookup::Revoked(reason) => match reason {},
     }
 }
 
@@ -233,20 +227,11 @@ async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Respo
     Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "logout_url": logout_url }))).into_response())
 }
 
-/// A page that sends the browser on to `target`; a new navigation from the own site carries the
-/// `SameSite=Strict` session cookie, which the redirect chain from the provider would not.
-fn continue_to(target: &str, cookies: Vec<HeaderValue>) -> Response {
-    let body = format!("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url={target}\"><title>VistaPool</title><a href=\"{target}\">VistaPool</a>");
-    let mut response = ([(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"))], body).into_response();
-    for cookie in cookies {
-        response.headers_mut().append(header::SET_COOKIE, cookie);
-    }
-    response
-}
+const APP_TITLE: &str = "VistaPool";
 
 fn login_error(state: &AppState, code: &str) -> Response {
     let target = format!("{}?login_error={code}", state.settings.base_path);
-    continue_to(&target, vec![state.cookie(FLOW_COOKIE, "", "Lax", Some(0))])
+    continue_to(&target, APP_TITLE, vec![state.cookie(FLOW_COOKIE, "", "Lax", Some(0))])
 }
 
 async fn oidc_start(State(state): State<Shared>) -> Response {
@@ -276,13 +261,13 @@ async fn oidc_callback(State(state): State<Shared>, Query(query): Query<std::col
     let active = state.sessions.create(Some(identity.name.clone()), Some(identity.id_token), identity.may_configure);
     tracing::info!(user = %identity.name, "OpenID Connect sign-in");
     let target = format!("{}?oidc_complete=1", state.settings.base_path);
-    continue_to(&target, vec![state.cookie(SESSION_COOKIE, &active.id, "Strict", None), state.cookie(FLOW_COOKIE, "", "Lax", Some(0))])
+    continue_to(&target, APP_TITLE, vec![state.cookie(SESSION_COOKIE, &active.id, "Strict", None), state.cookie(FLOW_COOKIE, "", "Lax", Some(0))])
 }
 
 fn error_body(source: Option<&str>, error: &SourceError) -> Value {
     let api = match source {
-        Some(source) if source != "local_page" => ApiError::source_of(source, error),
-        _ => ApiError::source(error),
+        Some(source) if source != "local_page" => crate::error::source_of(source, error),
+        _ => crate::error::source(error),
     };
     json!({ "code": api.code, "message": api.message, "params": api.params })
 }
@@ -392,9 +377,7 @@ struct HistoryQuery {
 async fn history(State(state): State<Shared>, headers: HeaderMap, Query(query): Query<HistoryQuery>) -> Result<Json<Value>, ApiError> {
     session(&state, &headers)?;
     let now = unix_now();
-    if query.from > query.to || query.from < 0 || query.to > now.saturating_add(86400) {
-        return Err(ApiError::bad_request("from and to must be seconds since 1970, from not after to, to not after tomorrow"));
-    }
+    live_server::recorder::validate_history_range(query.from, query.to, now).map_err(ApiError::bad_request)?;
     let keys: Vec<String> = query.series.split(',').filter(|k| !k.is_empty()).map(str::to_owned).collect();
     if keys.is_empty() || keys.len() > Kind::ALL.len() {
         return Err(ApiError::bad_request(format!("name between 1 and {} series", Kind::ALL.len())));
@@ -452,23 +435,9 @@ fn operating_view(state: &AppState, active: &Active) -> Value {
     } else {
         None
     };
-    let dialog = state.dialog_values();
-    let fields: Vec<Value> = crate::operating::FIELDS
-        .iter()
-        .map(|field| {
-            let (value, source) = crate::operating::effective(field, &state.settings.variables, &dialog);
-            json!({
-                "name": field.name,
-                "kind": field.kind,
-                "default": field.default,
-                "variable": state.settings.variables.get(field.name),
-                "dialog": dialog.get(field.name),
-                "value": value,
-                "source": source,
-            })
-        })
-        .collect();
-    json!({ "enabled": reason.is_none(), "reason": reason, "may_configure": active.may_configure, "fields": fields })
+    live_server::operating::dialog_view(
+        &crate::operating::FIELDS, &state.settings.variables, &state.dialog_values(), reason, active.may_configure,
+    )
 }
 
 async fn operating(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
@@ -538,24 +507,16 @@ async fn change_operating(State(state): State<Shared>, headers: HeaderMap, Json(
     Ok(Json(operating_view(&state, &active)))
 }
 
-async fn health() -> &'static str {
-    "ok"
-}
-
-async fn api_not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such address", json!({}))
-}
-
 #[derive(rust_embed::RustEmbed)]
 #[folder = "web/"]
 struct Web;
 
 async fn asset(State(state): State<Shared>, uri: axum::http::Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    let (name, mut data) = if let Some((name, data)) = live_server::startup::asset(
+    let (name, data) = if let Some((name, data)) = live_server::startup::asset(
         path,
         &state.settings.base_path,
-        "VistaPool",
+        APP_TITLE,
         "mrw-pool.png",
         "vistapool-ui.language",
         i18n::Lang::ALL.map(|lang| (lang.code(), lang)),
@@ -567,37 +528,20 @@ async fn asset(State(state): State<Shared>, uri: axum::http::Uri) -> Response {
     } else {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let mime = mime_guess::from_path(name).first_or_octet_stream();
-    mrw_assets::add_layout(name, &mut data);
-    let etag = format!("\"{}\"", crate::session::hex(&sha2::Sha256::digest(&data)));
-    (
-        [
-            (header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).expect("mime is ASCII")),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
-            (header::ETAG, HeaderValue::from_str(&etag).expect("etag is ASCII")),
-        ],
-        data,
-    )
-        .into_response()
+    revalidating_asset(name, data)
 }
 
 async fn security_headers(State(state): State<Shared>, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let api = request.uri().path().contains("/api/");
     let sources = live_server::socket_sources(request.uri(), request.headers(), state.settings.public_url.as_deref(), &state.settings.base_path);
-    let policy = format!("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; \
-        connect-src 'self'{sources}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+    let policy = live_content_security_policy(&sources);
     let mut response = next.run(request).await;
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_str(&policy).expect("the content security policy is ASCII"),
-    );
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
-    if api {
-        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    }
+    SecurityHeaders {
+        content_security_policy: policy,
+        referrer_policy: HeaderValue::from_static("no-referrer"),
+        no_store: api,
+        permissions_policy: None,
+    }.apply(response.headers_mut(), ExistingHeaders::Replace);
     response
 }
 

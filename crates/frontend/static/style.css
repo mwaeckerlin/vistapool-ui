@@ -1,6 +1,0 @@
-/* VistaPool-specific page content and measurement colours. */
-
-section.source h2 { margin-top: var(--long); }
-
-.dashboard-card[data-card="ph"] { --metric-ink: color-mix(in oklab, var(--series-3) 60%, var(--text)); }
-.dashboard-card[data-card="orp"] { --metric-ink: color-mix(in oklab, var(--series-2) 60%, var(--text)); }

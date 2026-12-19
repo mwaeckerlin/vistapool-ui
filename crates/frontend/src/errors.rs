@@ -3,6 +3,7 @@
 use crate::format::{date_time, failure_text, reading_name};
 use crate::state::{ErrorBody, Failure, get, t, tf};
 use crate::widgets::ErrorBox;
+use leptos::attr::{any_attribute::IntoAnyAttribute, custom::custom_attribute};
 use leptos::prelude::*;
 use readings::Kind;
 use serde::Deserialize;
@@ -40,39 +41,38 @@ pub fn ErrorsPage() -> impl IntoView {
     let answer = ui_kit::live::watch(|| { let _ = crate::status::round(); }, |initial| {
         get::<ProblemsAnswer>(if initial { "/api/problems" } else { "/api/problems?renew=false" })
     });
-    view! {
-        <ui_kit::pages::ProblemsPage>
-            {move || match answer.get() {
-                None => view! { <p class="message info" role="status">{t("value.loading")}</p> }.into_any(),
-                Some(Err(failure)) => view! { <ErrorBox failure=failure /> }.into_any(),
-                Some(Ok(a)) if a.problems.is_empty() && a.read_at.is_none() => view! { <p class="message info" data-errors="unread">{t("errors.unread")}</p> }.into_any(),
-                Some(Ok(a)) if a.problems.is_empty() => view! { <ui_kit::pages::EmptyErrors /> }.into_any(),
-                Some(Ok(a)) => {
-                    let rows = a
-                        .problems
-                        .into_iter()
-                        .map(|p| {
-                            let since = p.since.map(date_time).unwrap_or_default();
-                            view! {
-                                <tr data-subject=p.subject.clone() data-code=p.code.clone()>
-                                    <ui_kit::pages::ProblemCells name=subject_text(&p.subject).into_any()
-                                        message=problem_text(&p) time=since time_label="errors.since" />
-                                </tr>
-                            }
-                        })
-                        .collect_view();
+    let body = ui_kit::pages::request_view(answer, "value.loading",
+        |failure| view! { <ErrorBox failure=failure /> }.into_any(),
+        |a| {
+            if a.problems.is_empty() && a.read_at.is_none() {
+                return view! { <ui_kit::pages::UnreadProblems text=t("errors.unread") /> }.into_any();
+            }
+            let empty = a.problems.is_empty();
+            let rows = a
+                .problems
+                .into_iter()
+                .map(|p| {
+                    let since = p.since.map(date_time).unwrap_or_default();
                     view! {
-                        <ui_kit::pages::ScrollTable kind=ui_kit::pages::ListKind::Problems columns=vec![
-                            ("col-subject", "errors.subject"),
-                            ("col-message", "errors.message"),
-                            ("col-time", "errors.since"),
+                        <ui_kit::pages::TableRow attributes=vec![
+                            custom_attribute("data-subject", p.subject.clone()).into_any_attr(),
+                            custom_attribute("data-code", p.code.clone()).into_any_attr(),
                         ]>
-                            {rows}
-                        </ui_kit::pages::ScrollTable>
+                            <ui_kit::pages::ProblemCells name=subject_text(&p.subject).into_any()
+                                message=problem_text(&p) time=since time_label="errors.since" />
+                        </ui_kit::pages::TableRow>
                     }
-                    .into_any()
-                }
-            }}
-        </ui_kit::pages::ProblemsPage>
-    }
+                })
+                .collect_view();
+            view! {
+                <ui_kit::pages::ProblemsTable empty=empty columns=ui_kit::pages::problem_columns(&[
+                    ("col-subject", "errors.subject"),
+                ], "errors.since")>
+                    {rows}
+                </ui_kit::pages::ProblemsTable>
+            }
+            .into_any()
+        },
+    );
+    view! { <ui_kit::pages::ProblemsPage>{body}</ui_kit::pages::ProblemsPage> }
 }
