@@ -1,3 +1,6 @@
+- 2026-12-20 **0.1.22**
+    - Preserve the marked drop position when the shared dashboard reflows during a drag.
+
 - 2026-12-20 **0.1.21**
     - Use shared session startup and dashboard period navigation from lib-rust.
 
