@@ -4,7 +4,7 @@ members = ["crates/readings", "crates/i18n", "crates/server", "crates/fake", "cr
 default-members = ["crates/readings", "crates/i18n", "crates/server", "crates/fake"]
 
 [workspace.package]
-version = "0.1.22"
+version = "0.1.23"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -21,7 +21,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # SECURITY-WORKAROUND: RUSTSEC-2024-0436, see SECURITY-WORKAROUNDS.md
 [patch.crates-io]
-paste = { git = "https://github.com/mwaeckerlin/lib-rust.git", tag = "v0.1.15" }
+paste = { git = "https://github.com/mwaeckerlin/lib-rust.git", tag = "v0.1.18" }
 
 [profile.release]
 opt-level = "s"

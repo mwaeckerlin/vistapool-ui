@@ -77,7 +77,7 @@
   "overview.device_read": "Lue pour la dernière fois le {time} ({age}).",
   "overview.device_unread": "Le service n’a pas encore lu la commande de piscine.",
   "overview.source_raw": "Historique enregistré, chaque mesure stockée.",
-  "overview.source_aggregate": "Historique enregistré, moyennes sur 15 minutes.",
+  "overview.source_aggregate": "Moyennes sur 15 minutes",
   "overview.source_live": "Sans base de données: les mesures depuis l’ouverture de cette page.",
   "overview.history_loading": "Chargement de l’historique …",
   "range.title": "Période",

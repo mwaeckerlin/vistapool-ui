@@ -93,7 +93,7 @@ test('F3 F4 the recorded history draws a chart per value for every period', asyn
     const history = await response.json()
     expect(history.resolution).toBe(resolution)
     await expect(range.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true')
-    if (resolution === 'aggregate') await expect(page.locator('.page-head .source')).toHaveText('Aufgezeichneter Verlauf, Mittelwerte über 15 Minuten.')
+    if (resolution === 'aggregate') await expect(page.locator('.page-head .source')).toHaveText('15-Minuten-Mittelwerte')
     const { searchParams } = new URL(response.url())
     const from = Number(searchParams.get('from'))
     const to = Number(searchParams.get('to'))

@@ -77,7 +77,7 @@
   "overview.device_read": "Last read on {time} ({age}).",
   "overview.device_unread": "The service has not read the pool controller yet.",
   "overview.source_raw": "Recorded history, every stored reading.",
-  "overview.source_aggregate": "Recorded history, averages over 15 minutes.",
+  "overview.source_aggregate": "15-minute averages",
   "overview.source_live": "Without a database: the readings since this page opened.",
   "overview.history_loading": "Loading the history …",
   "range.title": "Period",

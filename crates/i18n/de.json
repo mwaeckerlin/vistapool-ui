@@ -77,7 +77,7 @@
   "overview.device_read": "Zuletzt gelesen am {time} ({age}).",
   "overview.device_unread": "Der Dienst hat die Poolsteuerung noch nicht gelesen.",
   "overview.source_raw": "Aufgezeichneter Verlauf, jede gespeicherte Messung.",
-  "overview.source_aggregate": "Aufgezeichneter Verlauf, Mittelwerte über 15 Minuten.",
+  "overview.source_aggregate": "15-Minuten-Mittelwerte",
   "overview.source_live": "Ohne Datenbank: die Messungen seit dem Öffnen dieser Seite.",
   "overview.history_loading": "Der Verlauf wird geladen …",
   "range.title": "Zeitraum",

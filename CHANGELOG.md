@@ -1,3 +1,7 @@
+- 2026-12-20 **0.1.23**
+    - Use the same concise label as SmartGuard for 15-minute averages.
+    - Use the current shared stylesheet and inline value editor.
+
 - 2026-12-20 **0.1.22**
     - Preserve the marked drop position when the shared dashboard reflows during a drag.
 

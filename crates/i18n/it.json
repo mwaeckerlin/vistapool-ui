@@ -77,7 +77,7 @@
   "overview.device_read": "Letta l’ultima volta il {time} ({age}).",
   "overview.device_unread": "Il servizio non ha ancora letto la centralina della piscina.",
   "overview.source_raw": "Andamento registrato, ogni misura salvata.",
-  "overview.source_aggregate": "Andamento registrato, medie su 15 minuti.",
+  "overview.source_aggregate": "Medie di 15 minuti",
   "overview.source_live": "Senza banca dati: le misure dall’apertura di questa pagina.",
   "overview.history_loading": "Caricamento dell’andamento …",
   "range.title": "Periodo",
