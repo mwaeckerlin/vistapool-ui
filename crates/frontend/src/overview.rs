@@ -18,7 +18,7 @@ use ui_kit::charts::{ChartInteraction, Line, Scatter, ScatterSeries, pair, prese
 use ui_kit::icons::Icon;
 use ui_kit::labels::LabelInteraction;
 use ui_kit::multi_chart::{Band, MultiUnitChart};
-use ui_kit::period::{Span, history_interval, period_control, shift_preset_end, zurich};
+use ui_kit::period::{HistoryBounds, HistoryPeriod, history_period_control, zurich};
 use ui_kit::reading::{ReadingHeadline, ReadingItem, ReadingRows, compatible_sum, reading_card};
 use ui_kit::view::{CardDisplay, Layout, Level, Size, layout, level};
 
@@ -313,23 +313,17 @@ pub fn Overview() -> impl IntoView {
     let history = RwSignal::new(None::<Result<Drawn, Failure>>);
     let chart_interaction = ChartInteraction::new(|| {});
     let label_interaction = LabelInteraction::watch();
-    let selected_span = RwSignal::new(Span::Day);
-    let past = RwSignal::new(None::<(i64, i64)>);
     let current_day = RwSignal::new(zurich::local_day(now_seconds() as i64));
-    let today = current_day.get_untracked();
-    let custom = RwSignal::new((today - 6, today));
+    let period = RwSignal::new(HistoryPeriod::new(current_day.get_untracked(), HistoryBounds::Recorded));
     let adding = RwSignal::new(false);
     status::read_recorder();
 
     // Only display a history answer with the exact interval that was requested for it.
     let request = StoredValue::new(0u64);
     let pending = StoredValue::new(false);
-    Effect::new(move |previous: Option<(Span, (i64, i64), Option<(i64, i64)>)>| {
+    Effect::new(move |previous: Option<HistoryPeriod>| {
         status::round();
-        let span = selected_span.get();
-        let dates = custom.get();
-        let past = past.get();
-        let selection = (span, dates, past);
+        let selection = period.get();
         let now = now_seconds() as i64;
         let today = zurich::local_day(now);
         if current_day.get_untracked() != today { current_day.set(today); }
@@ -344,7 +338,7 @@ pub fn Overview() -> impl IntoView {
         let id = request.get_value().wrapping_add(1);
         request.set_value(id);
         pending.set_value(true);
-        let (start, end) = history_interval(span, dates, past.map(|(end, _)| end), now);
+        let (start, end) = selection.interval(now);
         let start = start.max(0);
         spawn_local(async move {
             let keys: Vec<&str> = Kind::ALL.iter().map(|k| k.key()).collect();
@@ -369,7 +363,7 @@ pub fn Overview() -> impl IntoView {
             Some(Ok(info)) if info.active => match history.get() {
                 Some(answer) => answer,
                 None => {
-                    let (start, end) = history_interval(selected_span.get(), custom.get(), past.get().map(|(end, _)| end), now as i64);
+                    let (start, end) = period.get().interval(now as i64);
                     Ok(Drawn { range: (start.max(0) as f64, end as f64), ..Default::default() })
                 }
             },
@@ -392,44 +386,6 @@ pub fn Overview() -> impl IntoView {
         (drawn.get_untracked(), true)
     });
     let recording = move || matches!(status::recorder(), Some(Ok(info)) if info.active);
-    let choose_custom = move |from: i64, to: i64| {
-        let today = current_day.get_untracked();
-        custom.set((from.clamp(0, today), to.clamp(0, today)));
-    };
-    let select = move |span: Span| {
-        let previous = selected_span.get_untracked();
-        if previous == Span::Range && span != Span::Range {
-            let last = custom.get_untracked().1;
-            past.set((last < current_day.get_untracked()).then(|| (zurich::midnight(last + 1) - 1, now_seconds() as i64)));
-        }
-        selected_span.set(span);
-    };
-    let end_day = move || if selected_span.get() == Span::Range { custom.get().1 } else {
-        past.get().map_or_else(|| current_day.get(), |(end, _)| zurich::local_day(end))
-    };
-    let shift = move |direction: i64| {
-        let Some(days) = selected_span.get_untracked().days() else {
-            let (from, to) = custom.get_untracked();
-            let today = current_day.get_untracked();
-            let span = to - from;
-            let next = (to + direction * (span + 1)).clamp(span, today);
-            return choose_custom(next - span, next);
-        };
-        let now = now_seconds() as i64;
-        let (end, live) = past.get_untracked().unwrap_or((now, now));
-        let next = shift_preset_end(end, direction, days);
-        past.set((next < live).then_some((next.max(0), live)));
-    };
-    let choose_end = move |day: i64| {
-        let today = current_day.get_untracked();
-        let day = day.clamp(0, today);
-        if selected_span.get_untracked() == Span::Range {
-            let (from, to) = custom.get_untracked();
-            return choose_custom(day - (to - from), day);
-        }
-        past.set((day != today).then(|| (zurich::midnight(day + 1) - 1, now_seconds() as i64)));
-    };
-    let at_latest = move || if selected_span.get() == Span::Range { custom.get().1 == current_day.get() } else { past.get().is_none() };
 
     let shown = Memo::new(move |_| {
         let saved = layout();
@@ -463,8 +419,9 @@ pub fn Overview() -> impl IntoView {
         _ => None,
     });
     let answered = Memo::new(move |_| matches!(status::current(), Some(Ok(_))));
-    let period = ViewFn::from(move || (move || recording().then(|| period_control(selected_span, select, end_day, shift,
-        move || choose_end(current_day.get_untracked()), choose_end, at_latest, custom, choose_custom))).into_any());
+    let period = ViewFn::from(move || (move || recording().then(|| history_period_control(
+        period, current_day.into(), || now_seconds() as i64, |_, _| {},
+    ))).into_any());
     let source = ViewFn::from(move || (move || data.with(|result| result.as_ref().is_ok_and(|drawn| drawn.aggregate)).then(|| view! {
         <ui_kit::pages::OverviewSource active=true>{move || t("overview.source_aggregate")}</ui_kit::pages::OverviewSource>
     })).into_any());

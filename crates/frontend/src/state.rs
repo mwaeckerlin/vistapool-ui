@@ -17,7 +17,7 @@ thread_local! {
     static SESSION: Session<SessionInfo> = Session::default();
 }
 
-pub use ui_kit::session::{auth_mode, base, oidc, set_auth_mode, set_login_reason, url};
+pub use ui_kit::session::{auth_mode, base, oidc, set_login_reason, url};
 use ui_kit::session::Session;
 
 /// The dictionary lookup ui-kit uses for its own texts and every page of this interface.

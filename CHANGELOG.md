@@ -1,3 +1,6 @@
+- 2026-12-20 **0.1.21**
+    - Use shared session startup and dashboard period navigation from lib-rust.
+
 - 2026-12-19 **0.1.20**
     - Use the same navigation, components, styles, settings and recorder as the other MRW applications.
     - Build change-log rows from owned data and check the documentation and sign-in translations against the resolved server crate.

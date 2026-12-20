@@ -15,15 +15,15 @@ mod status;
 mod userview;
 mod widgets;
 
-use crate::state::{Failure, SessionInfo, base, get, post, session, set_auth_mode, set_login_reason, set_session, t, url};
+use crate::state::{Failure, SessionInfo, base, get, post, session, set_session, t, url};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_router::components::{Route, Router, Routes};
 use leptos_router::hooks::use_location;
 use leptos_router::path;
 use serde_json::json;
 use ui_kit::header::{Header, NavEntry, NavLink, device_account_links, navigation_route};
 use ui_kit::icons::Icon;
+use ui_kit::session::{AuthMode, AuthModeSource};
 
 /// The header of every page: the pages, the state of the pool controller, and the account menu
 /// with the language, the level, the settings and the sign-out.
@@ -70,48 +70,14 @@ fn Navigation() -> impl IntoView {
 pub fn open_session(
     startup: Option<(RwSignal<bool>, RwSignal<Option<Failure>>)>,
 ) {
-    spawn_local(async move {
-        if state::auth_mode().is_none() {
-            match get::<ui_kit::session::AuthMode>("/api/auth").await {
-                Ok(auth) => {
-                    set_auth_mode(auth.mode);
-                }
-                Err(failure) => {
-                    if let Some((checked, error)) = startup {
-                        error.set(Some(failure));
-                        checked.set(true);
-                    } else {
-                        set_login_reason(Some(failure.code()));
-                    }
-                    return;
-                }
-            }
-        }
-        let oidc = state::oidc();
-        let browser = auth::browser();
-        let landing = browser.landing();
-        let result: Result<SessionInfo, Failure> = get("/api/session").await;
-        match result {
-            Ok(info) => {
-                if oidc && browser.signed_in(landing.completed) { return; }
-                set_login_reason(None);
-                set_session(Some(info));
-            }
-            Err(Failure::Api { status: 401, body }) if oidc && matches!(body.code.as_str(), "no_session" | "session_expired") => {
-                if browser.continue_sign_in(landing) { return; }
-            }
-            Err(failure) => {
-                if let Some((_, error)) = startup {
-                    error.set(Some(failure));
-                } else {
-                    set_login_reason(Some(failure.code()));
-                }
-            }
-        }
-        if let Some((checked, _)) = startup {
-            checked.set(true);
-        }
-    });
+    ui_kit::session::open_session(
+        startup,
+        AuthModeSource::Configuration,
+        auth::browser(),
+        || get::<AuthMode>("/api/auth"),
+        || get::<SessionInfo>("/api/session"),
+        |info| set_session(Some(info)),
+    );
 }
 
 #[component]

@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "serde_json",
 ]
@@ -1631,21 +1631,21 @@ dependencies = [
 
 [[package]]
 name = "mrw-assets"
-version = "0.1.9"
-source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.9#a0c360d2fc18323a3e2833b0c0ea5cb66cf233e7"
+version = "0.1.13"
+source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.13#d544e95279751affa237f7b61de3da512fd51828"
 
 [[package]]
 name = "mrw-time"
-version = "0.1.9"
-source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.9#a0c360d2fc18323a3e2833b0c0ea5cb66cf233e7"
+version = "0.1.13"
+source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.13#d544e95279751affa237f7b61de3da512fd51828"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "mrw-ui"
-version = "0.1.9"
-source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.9#a0c360d2fc18323a3e2833b0c0ea5cb66cf233e7"
+version = "0.1.13"
+source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.13#d544e95279751affa237f7b61de3da512fd51828"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -1662,8 +1662,8 @@ dependencies = [
 
 [[package]]
 name = "mrw-web"
-version = "0.1.9"
-source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.9#a0c360d2fc18323a3e2833b0c0ea5cb66cf233e7"
+version = "0.1.13"
+source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.13#d544e95279751affa237f7b61de3da512fd51828"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1803,7 +1803,7 @@ dependencies = [
 [[package]]
 name = "paste"
 version = "1.0.15+pastey.0.2.3"
-source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.9#a0c360d2fc18323a3e2833b0c0ea5cb66cf233e7"
+source = "git+https://github.com/mwaeckerlin/lib-rust.git?tag=v0.1.13#d544e95279751affa237f7b61de3da512fd51828"
 
 [[package]]
 name = "pathdiff"
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "readings"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "mrw-time",
  "serde",
@@ -3482,7 +3482,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vistapool-fake"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "axum",
  "serde",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "vistapool-ui"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "axum",
  "base64 0.22.1",
